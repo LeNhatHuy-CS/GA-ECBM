@@ -1,0 +1,106 @@
+# Reproduction with the official ECBM configuration (CUB, CelebA, ablations) on rented GPUs
+
+The Kaggle runs in [`cub/`](../cub) trained for 100 epochs in FP16 on one T4. This folder reruns ECBM and GA-ECBM
+with the configuration of the official code ([xmed-lab/ECBM](https://github.com/xmed-lab/ECBM), commit `d38c43a`):
+300 epochs, FP32, SGD lr 0.01 / momentum 0.9 / weight decay 4e-5, ReduceLROnPlateau on the training loss,
+λ 3 : 1 : 1, CUB 299 px batch 64, CelebA 64 px batch 512 (`CELEBA_CONFIG`), on CUB-200-2011 and CelebA, with three
+seeds (42, 123, 2026) and the ablations below. The jobs run on a Vast.ai instance with 4× RTX 3090, one job per GPU.
+
+The official code runs unmodified except for the edits listed under *Differences from the official run*; GA-ECBM and the
+ablations are new files copied next to it ([`overlay/`](overlay)).
+
+## Models
+
+| `repro_variant` | model | what it tests |
+|---|---|---|
+| `ecbm` | official `LitModel`, not modified | reproduction of ECBM |
+| `ga` | GA-ECBM (additive E_global, exact posterior, gate w(k), losses L_post + L_int + L_mono) | proposed model |
+| `ga_base_only` | additive E_global + exact posterior, official 3 : 1 : 1 loss only, no gate | structure alone, without the added losses |
+| `ga_unit_gate` | GA-ECBM with w(k) = 1 | learned down-weighting of the image |
+| `ecbm_clean_targets` | official ECBM; `cy_augment` perturbs a copy of the concepts | the official code writes the perturbation into the batch (CUB), so L_xc is trained on perturbed concepts |
+| `ga_fixed_init` (optional) | GA-ECBM, gate frozen at its init | |
+| `ga_no_mono` (optional) | GA-ECBM without L_mono | |
+
+`ecbm_clean_targets` is run on CUB only: CelebA concepts are float, `.long()` copies them, so on CelebA it is the
+official ECBM (checked by the tests). Gate init: CUB −3.1 (w(28) ≈ 0.29, as on Kaggle), CelebA −1.4 (w(6) ≈ 0.27).
+
+## Scoring ([`score.py`](score.py))
+
+Validation split; the test split needs `ALLOW_TEST_SCORING=1` and is scored only after an explicit decision.
+Both models are scored on the same cases and the same verified-concept subsets: CUB 28 concept groups, ratios
+0, 0.1, …, 1, five random subsets per ratio (the 47 subsets of the Kaggle notebooks); CelebA 6 single concepts, all
+64 subsets. Inference-only variants: ECBM `official` (copy of `GradientInference.run_optim`, round 2 with weights
+0 : 0 : 3) and `keep_image` (round 2 with 1 : 1 : 3); GA-ECBM `posterior`, `map` (joint MAP decision) and `gate_off`
+(w(k) = 1 at inference). Outputs: `score_val.json` (unintervened accuracy, curve, intervention AUC, harm and help
+rates) and `cases_val_<variant>.npz` (per case and subset) for the paired statistics.
+
+## Stages
+
+Each stage is a separate rental: rent → push → setup → run → pull → **Destroy**. Estimates for 4× RTX 3090 at
+0.623 USD/h (`python run_stage.py N --dry-run`); stage 1 measures the real seconds per epoch (`python status.py`).
+
+| stage | jobs | makespan | cost |
+|---|---|---|---|
+| 1 | smoke test on 1 GPU: every variant on both datasets, 2 full epochs for timing, resume check | ~45 min | ~0.2 USD |
+| 2 | GA-ECBM × 3 seeds and ECBM seed 42 (reproduction gate), CUB and CelebA | ~9 h | ~5.6 USD |
+| 3 | CUB `ga_base_only` × 3, `ga_unit_gate` × 3, ECBM seeds 123 and 2026 | ~15 h | ~9.5 USD |
+| 4 | CUB `ecbm_clean_targets` × 3; CelebA ECBM seeds 123 and 2026, `ga_base_only` × 3, `ga_unit_gate` × 3 | ~8.5 h | ~5.2 USD |
+| 5 (optional) | CelebA `ga_fixed_init` × 3, `ga_no_mono` × 3 | ~2 h | ~1.3 USD |
+
+Before stage 3: `python collect.py` checks the ECBM seed 42 reproduction gate (CUB: concept ≥ 0.971, overall
+≥ 0.695, class ≥ 0.800; CelebA within 0.02 of 0.876 / 0.478 / 0.343; the paper reports test numbers) and the
+GA-ECBM vs ECBM criteria (intervention AUC +0.02; class −0.5 pt, concept −0.2 pt, overall −1 pt at most).
+
+## Workflow
+
+On the Mac, once:
+
+```bash
+kaggle datasets download -d jessicali9530/celeba-dataset -p ~/Desktop/GA-ECBM/data_cache   # 1.4 GB, CelebA mirror
+python xmed_repro/tests/test_xmed_repro.py --official /path/to/clean/clone/of/xmed-lab/ECBM  # CPU checks, ~10 s
+```
+
+For each stage:
+
+```bash
+# rent: 4x RTX 3090, image pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime, 32 GB disk, SSH; then HOST and PORT from
+# `vastai ssh-url <instance id>`
+bash xmed_repro/mac/push.sh HOST PORT                      # code (+ CelebA zip); no token leaves the Mac
+ssh -p PORT root@HOST
+  tmux new -s repro                                        # detach: Ctrl-b d; reattach: tmux attach -t repro
+  bash /workspace/xmed_repro/setup_instance.sh             # ~10 min: packages, official clone + patch, CUB, CelebA
+  python /workspace/xmed_repro/run_stage.py 2              # all GPUs, longest jobs first, restartable
+  python /workspace/xmed_repro/status.py                   # epochs, s/epoch, last validation numbers
+bash xmed_repro/mac/pull.sh HOST PORT                      # to ~/Desktop/GA-ECBM/vast_runs (no .ckpt by default)
+python xmed_repro/collect.py                               # table + criteria
+# then Destroy the instance (Stop keeps billing the disk)
+```
+
+If a job or the instance stops, run `run_stage.py N` again: finished jobs are skipped and interrupted ones resume from
+`exp/last.ckpt`.
+
+## Differences from the official run
+
+| what | why |
+|---|---|
+| CelebA: `seed_everything(run seed)` after the data split | `data/celeba.py` calls `seed_everything(42)` after `main.py` sets the seed and before the model is built, so every CelebA seed is the same run (the ±0.000 of the paper's Table 1). The split stays the official seed-42 split |
+| `use_deterministic_algorithms(True)` → `warn_only=True` (shim) | PL 1.6.4's Trainer resets the mode from the config: CUB `null` → off, as officially; CelebA `true` → strict mode raises on CUDA for the backward of ResNet's AdaptiveAvgPool2d |
+| CelebA annotations rebuilt from the Kaggle CSV mirror, md5 check skipped | Google Drive quota; identities are not in the mirror and are not used by the official CelebA configuration (labels are the binary code of 8 attributes), so `identity_CelebA.txt` is a placeholder |
+| `save_top_k` 5 → 1, LR logged, `trainer.test` only with `ECBM_RUN_TEST=1` | disk; LR drops visible; test split scored separately |
+| scoring runs the backbone once per split; ECBM chunks = official batches (64 / 512); cap of 10,000 steps per optimisation | same computation as `GradientInference.py`, which reruns the backbone at every step; the cap is reported in `inference_steps.capped` |
+| resume (`resume_from_checkpoint`) does not restore the random state (PL 1.6.4) | an interrupted run continues with a different random stream |
+
+## Files
+
+| file | role |
+|---|---|
+| [`patch_official.py`](patch_official.py) | exact-string edits of the official clone (each asserted), overlay copy, `REPRO_PATCH.diff` |
+| [`overlay/repro_variants.py`](overlay/repro_variants.py) | variants and their switches |
+| [`overlay/ga_ecbm_xmed.py`](overlay/ga_ecbm_xmed.py) | GA-ECBM for CUB and CelebA (same as [`cub/ga_ecbm.py`](../cub/ga_ecbm.py) with the default switches) |
+| [`overlay/repro_litmodels.py`](overlay/repro_litmodels.py) | factory used by `main.py`, `CleanTargetLitModel`, `GALitModel` |
+| [`overlay/compat_run.py`](overlay/compat_run.py) | runs `main.py` after the NumPy / deterministic / CelebA-md5 shims |
+| [`jobs.py`](jobs.py) | every job and stage |
+| [`run_job.py`](run_job.py), [`run_stage.py`](run_stage.py), [`score.py`](score.py), [`status.py`](status.py), [`collect.py`](collect.py) | train one job, run a stage on all GPUs, score, monitor, collect |
+| [`prepare_cub.py`](prepare_cub.py), [`prepare_celeba.py`](prepare_celeba.py), [`setup_instance.sh`](setup_instance.sh), [`requirements.txt`](requirements.txt) | data and environment on the instance |
+| [`mac/push.sh`](mac/push.sh), [`mac/pull.sh`](mac/pull.sh) | copy code up and results down |
+| [`tests/test_xmed_repro.py`](tests/test_xmed_repro.py) | CPU checks (no training) |

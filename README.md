@@ -72,6 +72,11 @@ the GA-ECBM model ([`cub/ga_ecbm.py`](cub/ga_ecbm.py)) and its LightningModule
 ([`cub/ga_litmodel.py`](cub/ga_litmodel.py)) into it. We trained for 100 instead of 300 epochs (Kaggle session limit)
 and in FP16.
 
+### Reproduction with the official configuration (300 epochs, FP32, CUB and CelebA, ablations)
+
+See [`xmed_repro/`](xmed_repro): the official code plus GA-ECBM and the ablations, run on rented GPUs (Vast.ai) in
+stages, with CPU checks in [`xmed_repro/tests/`](xmed_repro/tests).
+
 ### 2. Derm7pt
 
 Run [`derm7pt/ecbm_derm7pt_paper_kaggle.ipynb`](derm7pt/ecbm_derm7pt_paper_kaggle.ipynb) (about 75 min). It trains

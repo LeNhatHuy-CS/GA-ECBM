@@ -1,0 +1,18 @@
+# Vast.ai image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime (torch 2.5.1, torchvision 0.20.1, Python 3.11).
+# setup_instance.sh installs these with pip<24.1 (newer pip rejects the metadata of pytorch-lightning 1.6.4),
+# then pytorch-lightning==1.6.4 with --no-deps (the official requirements.txt pins 1.6.4; its own pins of protobuf etc.
+# do not install on Python 3.11). The local CPU tests used the same versions with torch 2.5.1 / torchvision 0.20.1.
+numpy==1.26.4
+scipy==1.14.1
+scikit-learn==1.5.2
+pandas==2.2.3
+torchmetrics==0.9.3
+pyDeprecate==0.3.2
+setuptools<81
+tensorboard==2.18.0
+protobuf==5.29.3
+fsspec==2024.10.0
+PyYAML==6.0.2
+tqdm==4.67.1
+packaging
+typing-extensions
