@@ -1,14 +1,17 @@
 """Download CUB-200-2011 and the CBM split, lay them out as the official code reads them, and check them.
 
-Usage: python prepare_cub.py --data /workspace/data --repo /workspace/ECBM
+Usage: python prepare_cub.py --data DATA --repo OFFICIAL_CLONE [--cache DIR]
+On the Mac (mac/build_bundle.sh) it downloads and checks; on the instance (start.sh) the data is already there
+(copied by mac/push.sh) and it only checks, downloading again only what is missing.
 
 Same sources and checks as the Kaggle notebooks: the CodaLab bundles of the CBM authors (images ~1.1 GB, processed
-split ~9 MB). Result: data/CUB/{train,val,test}.pkl and data/CUB/images/ (symlinks into data/raw/).
+split ~9 MB). Result: data/CUB/{train,val,test}.pkl and data/CUB/images/ (relative symlinks into data/raw/).
 Checks: 4796 / 1198 / 5794 images, 112 concepts per image, one concept vector per species that matches the official
 cub_mapping.json, no missing image file.
 """
 import argparse
 import json
+import os
 import pickle
 import subprocess
 import tarfile
@@ -20,23 +23,28 @@ CUB_PROCESSED_URL = "https://worksheets.codalab.org/rest/bundles/0x5b9d528d21014
 EXPECTED = {"train": 4796, "val": 1198, "test": 5794}
 
 
-def download(url, target):
-    """Download a CodaLab bundle (.tar.gz) and extract it into `target`."""
-    archive = target.with_suffix(".tar.gz")
-    for attempt in range(1, 4):
-        if subprocess.run(["curl", "-L", "--fail", "-sS", "--retry", "3", "-o", str(archive), url]).returncode == 0:
-            break
-        print(f"download failed ({attempt}/3), retrying in 30 s")
-        time.sleep(30)
-    else:
-        raise RuntimeError(f"cannot download {url}")
+def download(url, target, cache=None):
+    """Extract a CodaLab bundle (.tar.gz) into `target`; the archive is kept in `cache` if given (CodaLab is flaky)."""
+    archive = Path(cache or target.parent) / f"{target.name}.tar.gz"
+    if not archive.exists():
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        partial = archive.with_suffix(".part")
+        for attempt in range(1, 6):
+            if subprocess.run(["curl", "-L", "--fail", "-sS", "--retry", "3", "-o", str(partial), url]).returncode == 0:
+                partial.rename(archive)
+                break
+            print(f"download failed ({attempt}/5), retrying in 60 s")
+            time.sleep(60)
+        else:
+            raise RuntimeError(f"cannot download {url}")
     target.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive) as tar:
         try:
             tar.extractall(target, filter="data")
         except TypeError:                                   # Python without the filter argument
             tar.extractall(target)
-    archive.unlink()
+    if not cache:
+        archive.unlink()
 
 
 def find(root, pattern):
@@ -50,17 +58,18 @@ def image_file(record, root):
 
 
 def link(path, target):
+    """Relative symlink, so that the data folder can be built on the Mac and copied to the instance as it is."""
     if path.is_symlink() or path.exists():
         path.unlink()
-    path.symlink_to(target)
+    path.symlink_to(os.path.relpath(target, path.parent))
 
 
-def prepare(data, repo):
+def prepare(data, repo, cache=None):
     raw = Path(data) / "raw"
     if find(raw, "class_attr_data_10/train.pkl") is None:
-        download(CUB_PROCESSED_URL, raw / "CUB_processed")
+        download(CUB_PROCESSED_URL, raw / "CUB_processed", cache)
     if find(raw, "images/001.Black_footed_Albatross") is None:
-        download(CUB_IMAGES_URL, raw / "CUB_200_2011")
+        download(CUB_IMAGES_URL, raw / "CUB_200_2011", cache)
     processed = find(raw, "class_attr_data_10/train.pkl").parent
     images = find(raw, "images/001.Black_footed_Albatross").parent
     cub = Path(data) / "CUB"
@@ -93,5 +102,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", required=True)
     parser.add_argument("--repo", required=True, help="official clone (for cub_mapping.json)")
+    parser.add_argument("--cache", help="folder that keeps the downloaded archives (Mac)")
     options = parser.parse_args()
-    prepare(options.data, options.repo)
+    prepare(options.data, options.repo, options.cache)

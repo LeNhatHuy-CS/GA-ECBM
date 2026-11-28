@@ -1,28 +1,42 @@
-"""Build the CelebA folder that torchvision.datasets.CelebA (download=False) reads, from the Kaggle mirror.
+"""Build the CelebA folder that the official code reads, from the Kaggle mirror, with only the images it uses.
 
-Usage: python prepare_celeba.py --zip /workspace/celeba-dataset.zip --out /workspace/data/celeba_root
-       [--annotations DIR]   folder with the original Google Drive .txt files, if you have them
+On the Mac, once:
+  python prepare_celeba.py --zip celeba-dataset.zip --out BUNDLE/data/celeba_root --repo CLONE_OF_XMED_LAB_ECBM
+On the instance, before training (reads only, start.sh runs it):
+  python prepare_celeba.py --check --out /workspace/data/celeba_root --repo /workspace/ECBM
 
 Source: Kaggle dataset jessicali9530/celeba-dataset (aligned and cropped JPEGs, img_align_celeba, plus CSV versions of
 the attribute, partition, bbox and landmark lists). torchvision's own download goes through Google Drive and usually
 fails on the daily quota.
-The official CelebA code (data/celeba.py, use_binary_vector_class) uses only the 40 attributes and the images: labels
-are the binary code of 8 attributes, concepts 6 of them. torchvision still loads all five .txt files, so they are
-rebuilt from the CSVs in torchvision's format; identity_CelebA.txt is not in the mirror and, unless --annotations has
-it, is written with identity 1 for every image (identities are not used by this configuration). The rebuilt files
-differ byte-wise from the originals, so SOURCE.json says md5_ok = false and run_job.py / score.py set CELEBA_SKIP_MD5=1
-(compat_run.py then only checks that the files exist). Content checks: 202,599 rows in every list, the 40 attribute
-names in the standard order, values in {-1, 1}, every image present.
+
+Only 1/12 of CelebA is used. data/celeba.py (CELEBA_CONFIG, label_dataset_subsample=12) draws 202,599 // 12 = 16,883
+images with np.random.choice after seed_everything(42) and splits them 70 / 10 / 20 % (11,818 train, 1,689 val,
+3,376 test). The statistics that choose the 6 concepts and 2 hidden concepts use all 202,599 rows, so the lists stay
+whole; img_align_celeba/ holds only the 16,883 drawn images (about 0.1 GB instead of 1.4 GB). The drawn images are
+found by calling the official generate_data itself on the rebuilt lists; --check calls it again on the instance and
+stops if the draw differs from images_used.txt or a file is missing or has another size.
+
+Lists: torchvision loads all five .txt files, so they are rebuilt from the CSVs in torchvision's format;
+identity_CelebA.txt is not in the mirror and, unless --annotations has it, is written with identity 1 for every image
+(this configuration does not use identities: labels are the binary code of 8 attributes, concepts 6 of them). The
+rebuilt files differ byte-wise from the originals, so SOURCE.json says md5_ok = false and run_job.py / score.py set
+CELEBA_SKIP_MD5=1 (compat_run.py then only checks that the files exist). Content checks: 202,599 rows in every list,
+the 40 attribute names in the standard order, values in {-1, 1}, every drawn image present and readable.
 """
 import argparse
 import csv
 import hashlib
 import json
+import os
 import shutil
+import sys
 import zipfile
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+
 N_IMAGES = 202599
+SPLIT = {"train": 11818, "val": 1689, "test": 3376}   # official split of the 16,883 drawn images
 ATTRIBUTES = [
     "5_o_Clock_Shadow", "Arched_Eyebrows", "Attractive", "Bags_Under_Eyes", "Bald", "Bangs", "Big_Lips", "Big_Nose",
     "Black_Hair", "Blond_Hair", "Blurry", "Brown_Hair", "Bushy_Eyebrows", "Chubby", "Double_Chin", "Eyeglasses",
@@ -51,9 +65,41 @@ def md5(path):
     return digest.hexdigest()
 
 
-def read_csv(path):
-    with open(path, newline="") as handle:
-        rows = list(csv.reader(handle))
+class Mirror:
+    """The Kaggle mirror, as its zip file or as an extracted folder; files are looked up by name."""
+
+    def __init__(self, source):
+        self.source = Path(source)
+        if zipfile.is_zipfile(self.source):
+            self.zip = zipfile.ZipFile(self.source)
+            members = [m for m in self.zip.infolist() if not m.is_dir()]
+            self.files = {}
+            for member in members:
+                self.files.setdefault(member.filename.rsplit("/", 1)[-1], member)
+        else:
+            self.zip = None
+            self.files = {}
+            for path in sorted(self.source.rglob("*")):
+                if path.is_file():
+                    self.files.setdefault(path.name, path)
+
+    def text(self, name):
+        if name not in self.files:
+            raise FileNotFoundError(f"{name} not in {self.source}")
+        if self.zip:
+            return self.zip.read(self.files[name]).decode()
+        return self.files[name].read_text()
+
+    def copy(self, name, target):
+        if self.zip:
+            with self.zip.open(self.files[name]) as source, open(target, "wb") as handle:
+                shutil.copyfileobj(source, handle)
+        else:
+            shutil.copyfile(self.files[name], target)
+
+
+def read_csv(text):
+    rows = list(csv.reader(text.splitlines()))
     return rows[0], rows[1:]
 
 
@@ -66,18 +112,55 @@ def write_list(path, header, rows):
             handle.write(" ".join(row) + "\n")
 
 
-def prepare(source, out, annotations=None, limit_check=None):
-    """source: extracted Kaggle folder. Returns the SOURCE.json dict."""
-    source, folder = Path(source), Path(out) / "celeba"
+def official_draw(out, repo):
+    """Names of the images data/celeba.py draws, and its train / val / test sizes, from the official code itself."""
+    os.environ["CELEBA_SKIP_MD5"] = "1"
+    for path in (str(Path(repo).resolve()), str(HERE / "overlay")):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    from compat_run import apply_shims
+    apply_shims()                       # files-present check instead of md5 (also: the clean clone has download=True)
+    from data.celeba import generate_data
+    train_dl, val_dl, test_dl, _ = generate_data(str(out))
+    drawn = train_dl.dataset.dataset    # random_split Subset -> Subset(drawn indices) -> torchvision CelebA
+    names = [drawn.dataset.filename[i] for i in drawn.indices]
+    return names, {"train": len(train_dl.dataset), "val": len(val_dl.dataset), "test": len(test_dl.dataset)}
+
+
+def image_sizes(folder, names):
+    return {name: (folder / name).stat().st_size for name in names if (folder / name).is_file()}
+
+
+def check(out, repo, limit_check=None):
+    """On the instance: the official draw gives the images of images_used.txt, all present with their recorded size."""
+    folder = Path(out) / "celeba"
+    report = json.loads((folder / "SOURCE.json").read_text())
+    expected = (folder / "images_used.txt").read_text().split()
+    names, split = official_draw(out, repo)
+    assert names == expected, "the official draw differs from images_used.txt (other NumPy / lists?)"
+    if limit_check is None:
+        assert split == SPLIT, split
+    sizes = image_sizes(folder / "img_align_celeba", names)
+    missing = len(names) - len(sizes)
+    assert missing == 0, f"{missing} drawn images are missing in {folder / 'img_align_celeba'}"
+    assert sum(sizes.values()) == report["images_bytes"], "image sizes differ from SOURCE.json (incomplete copy?)"
+    result = {"n_images": len(names), "split": split, "images_bytes": sum(sizes.values()), "ok": True}
+    print("CelebA check:", json.dumps(result))
+    return result
+
+
+def prepare(source, out, repo, annotations=None, limit_check=None):
+    """source: the Kaggle zip or its extracted folder; repo: clone of the official code. Returns the SOURCE.json dict."""
+    from PIL import Image
+    mirror, folder = Mirror(source), Path(out) / "celeba"
     folder.mkdir(parents=True, exist_ok=True)
-    images = next(p.parent for p in sorted(source.rglob("000001.jpg")))
     names = None
     for csv_name, txt_name, has_header in CSV_FILES:
         original = Path(annotations, txt_name) if annotations else None
         if original and original.exists():
             shutil.copy2(original, folder / txt_name)
             continue
-        header, rows = read_csv(next(source.rglob(csv_name)))
+        header, rows = read_csv(mirror.text(csv_name))
         assert len(rows) == (limit_check or N_IMAGES), f"{csv_name}: {len(rows)} rows"
         if csv_name == "list_attr_celeba.csv":
             assert header[1:] == ATTRIBUTES, "attribute names / order differ from CONCEPT_SEMANTICS"
@@ -93,18 +176,27 @@ def prepare(source, out, annotations=None, limit_check=None):
             names = [line.split()[0] for line in (folder / "list_eval_partition.txt").read_text().splitlines()]
         write_list(folder / "identity_CelebA.txt", None, [[name, "1"] for name in names])
         identity_source = "placeholder (identity 1 for every image; unused by the official CelebA configuration)"
-    link = folder / "img_align_celeba"
-    if link.is_symlink() or link.exists():
-        link.unlink()
-    link.symlink_to(images.resolve())
-    present = {p.name for p in images.iterdir()}
-    listed = [line.split()[0] for line in (folder / "list_eval_partition.txt").read_text().splitlines()]
-    missing = sum(name not in present for name in listed)
-    assert missing == 0, f"{missing} listed images are missing in {images}"
+
+    images = folder / "img_align_celeba"           # a folder of our own (older versions: a symlink to the mirror)
+    if images.is_symlink():
+        images.unlink()
+    elif images.exists():
+        shutil.rmtree(images)
+    images.mkdir()
+    used, split = official_draw(out, repo)
+    if limit_check is None:
+        assert len(used) == N_IMAGES // 12 and split == SPLIT, split
+    for name in used:
+        mirror.copy(name, images / name)
+        with Image.open(images / name) as image:
+            image.verify()
+    (folder / "images_used.txt").write_text("\n".join(used) + "\n")
+    sizes = image_sizes(images, used)
     checks = {name: md5(folder / name) == digest for name, digest in MD5.items()}
     report = {"source": "Kaggle jessicali9530/celeba-dataset" + (" + original annotations" if annotations else ""),
-              "images": str(images), "n_listed": len(listed), "missing_images": missing,
-              "identity": identity_source, "md5_matches": checks, "md5_ok": all(checks.values())}
+              "n_listed": len(names), "n_images": len(used), "images_bytes": sum(sizes.values()),
+              "images": "only the images drawn by data/celeba.py (label_dataset_subsample=12, seed 42), images_used.txt",
+              "split": split, "identity": identity_source, "md5_matches": checks, "md5_ok": all(checks.values())}
     (folder / "SOURCE.json").write_text(json.dumps(report, indent=2))
     return report
 
@@ -114,14 +206,12 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--zip", help="celeba-dataset.zip downloaded from Kaggle")
     group.add_argument("--src", help="already extracted Kaggle folder")
+    group.add_argument("--check", action="store_true", help="check a prepared folder (instance, before training)")
     parser.add_argument("--out", required=True, help="CELEBA_DATA_DIR; the files go to <out>/celeba/")
+    parser.add_argument("--repo", required=True, help="clone of the official code (clean or patched)")
     parser.add_argument("--annotations", help="folder with original .txt annotation files (optional)")
     options = parser.parse_args()
-    src = options.src
-    if options.zip:
-        src = Path(options.out) / "kaggle_mirror"
-        if not (src.exists() and any(src.rglob("000001.jpg"))):
-            print(f"extracting {options.zip} -> {src} (about 2 minutes)")
-            with zipfile.ZipFile(options.zip) as archive:
-                archive.extractall(src)
-    print(json.dumps(prepare(src, options.out, options.annotations), indent=2))
+    if options.check:
+        check(options.out, options.repo)
+    else:
+        print(json.dumps(prepare(options.zip or options.src, options.out, options.repo, options.annotations), indent=2))

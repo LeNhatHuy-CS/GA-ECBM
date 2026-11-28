@@ -36,7 +36,7 @@ rates) and `cases_val_<variant>.npz` (per case and subset) for the paired statis
 
 ## Stages
 
-Each stage is a separate rental: rent → push → setup → run → pull → **Destroy**. Estimates for 4× RTX 3090 at
+Each stage is a separate rental: rent → `launch.sh` (copy + start) → pull → **Destroy**. Estimates for 4× RTX 3090 at
 0.623 USD/h (`python run_stage.py N --dry-run`); stage 1 measures the real seconds per epoch (`python status.py`).
 
 | stage | jobs | makespan | cost |
@@ -53,31 +53,37 @@ GA-ECBM vs ECBM criteria (intervention AUC +0.02; class −0.5 pt, concept −0.
 
 ## Workflow
 
-On the Mac, once:
+Everything except the Python packages is prepared on the Mac, once, so that a rented instance only installs packages,
+checks and trains:
 
 ```bash
-kaggle datasets download -d jessicali9530/celeba-dataset -p ~/Desktop/GA-ECBM/data_cache   # 1.4 GB, CelebA mirror
-python xmed_repro/tests/test_xmed_repro.py --official /path/to/clean/clone/of/xmed-lab/ECBM  # CPU checks, ~10 s
+bash xmed_repro/mac/build_bundle.sh     # ~/Desktop/GA-ECBM/vast_bundle: official code, CUB, CelebA subset, weights, tests
+bash xmed_repro/mac/rehearse.sh         # optional: same Docker image locally (no GPU): push over SSH + every check
 ```
 
-For each stage:
+CelebA: the official code uses 16,883 of the 202,599 images (`label_dataset_subsample=12`, drawn with
+`np.random.choice` after `seed_everything(42)`; train 11,818 / val 1,689 / test 3,376). The bundle keeps the lists of
+all images (they choose the 6 + 2 concepts) and only the drawn images, found by calling the official `generate_data`
+(184 MB instead of 1.4 GB). On the instance `start.sh` calls it again and stops if the draw or a file differs.
+
+For each stage (each step that rents or destroys is confirmed first):
 
 ```bash
-# rent: 4x RTX 3090, image pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime, 32 GB disk, SSH; then HOST and PORT from
-# `vastai ssh-url <instance id>`
-bash xmed_repro/mac/push.sh HOST PORT                      # code (+ CelebA zip); no token leaves the Mac
-ssh -p PORT root@HOST
-  tmux new -s repro                                        # detach: Ctrl-b d; reattach: tmux attach -t repro
-  bash /workspace/xmed_repro/setup_instance.sh             # ~10 min: packages, official clone + patch, CUB, CelebA
-  python /workspace/xmed_repro/run_stage.py 2              # all GPUs, longest jobs first, restartable
-  python /workspace/xmed_repro/status.py                   # epochs, s/epoch, last validation numbers
-bash xmed_repro/mac/pull.sh HOST PORT                      # to ~/Desktop/GA-ECBM/vast_runs (no .ckpt by default)
-python xmed_repro/collect.py                               # table + criteria
-# then Destroy the instance (Stop keeps billing the disk)
+bash xmed_repro/mac/vast.sh offers 4                  # 1 GPU for stage 1; cheapest fitting offers (no cost)
+bash xmed_repro/mac/vast.sh create OFFER_ID           # billing starts
+bash xmed_repro/mac/vast.sh ssh INSTANCE_ID           # -> HOST PORT, once the instance is running
+bash xmed_repro/mac/launch.sh HOST PORT 2             # push ~1.4 GB, then start.sh 2 in the background on the instance
+bash xmed_repro/mac/status.sh HOST PORT               # log, epochs, s/epoch, last validation numbers, GPUs
+bash xmed_repro/mac/pull.sh HOST PORT                 # results to ~/Desktop/GA-ECBM/vast_runs (no .ckpt by default)
+python xmed_repro/collect.py                          # table + criteria
+bash xmed_repro/mac/vast.sh destroy INSTANCE_ID       # billing stops (Stop would keep billing the disk)
 ```
 
-If a job or the instance stops, run `run_stage.py N` again: finished jobs are skipped and interrupted ones resume from
-`exp/last.ckpt`.
+`start.sh STAGE` on the instance: installs the packages (about 2 min), patches the official clone, checks the weights,
+CUB (counts, concept vectors) and CelebA (official draw, sizes), runs the CPU tests, records versions and hardware
+(`runs/versions.json`; stops if no GPU, too little `/dev/shm` or disk), then runs `run_stage.py STAGE`. Its log is
+`runs/start.log`; `runs/stage<N>.exit` holds the exit code at the end. If a job or the instance stops, run
+`launch.sh` again: finished jobs are skipped and interrupted ones resume from `exp/last.ckpt`.
 
 ## Differences from the official run
 
@@ -101,6 +107,8 @@ If a job or the instance stops, run `run_stage.py N` again: finished jobs are sk
 | [`overlay/compat_run.py`](overlay/compat_run.py) | runs `main.py` after the NumPy / deterministic / CelebA-md5 shims |
 | [`jobs.py`](jobs.py) | every job and stage |
 | [`run_job.py`](run_job.py), [`run_stage.py`](run_stage.py), [`score.py`](score.py), [`status.py`](status.py), [`collect.py`](collect.py) | train one job, run a stage on all GPUs, score, monitor, collect |
-| [`prepare_cub.py`](prepare_cub.py), [`prepare_celeba.py`](prepare_celeba.py), [`setup_instance.sh`](setup_instance.sh), [`requirements.txt`](requirements.txt) | data and environment on the instance |
-| [`mac/push.sh`](mac/push.sh), [`mac/pull.sh`](mac/pull.sh) | copy code up and results down |
+| [`prepare_cub.py`](prepare_cub.py), [`prepare_celeba.py`](prepare_celeba.py) | build (Mac) and check (instance) the data |
+| [`start.sh`](start.sh), [`requirements.txt`](requirements.txt) | the one command on the instance: packages, checks, stage |
+| [`mac/build_bundle.sh`](mac/build_bundle.sh), [`mac/rehearse.sh`](mac/rehearse.sh) | bundle on the Mac, local rehearsal in Docker |
+| [`mac/vast.sh`](mac/vast.sh), [`mac/launch.sh`](mac/launch.sh), [`mac/push.sh`](mac/push.sh), [`mac/status.sh`](mac/status.sh), [`mac/pull.sh`](mac/pull.sh) | rent / destroy, copy up and start, follow, copy results down |
 | [`tests/test_xmed_repro.py`](tests/test_xmed_repro.py) | CPU checks (no training) |

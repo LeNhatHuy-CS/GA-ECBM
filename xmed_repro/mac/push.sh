@@ -1,19 +1,33 @@
 #!/usr/bin/env bash
-# Mac -> instance: copy xmed_repro/ (and the CelebA zip, first time only) to /workspace on the Vast.ai instance.
+# Mac -> instance: the code (xmed_repro) and the bundle (official code, CUB, CelebA subset, weights), about 1.5 GB.
 #   bash xmed_repro/mac/push.sh HOST PORT          (HOST, PORT: from "vastai ssh-url <id>", e.g. ssh://root@1.2.3.4:41234)
-# The CelebA zip comes from the Mac cache, so no Kaggle token is ever copied to the rented machine. Get it once with
-#   kaggle datasets download -d jessicali9530/celeba-dataset -p ~/Desktop/GA-ECBM/data_cache
+# Nothing secret is copied (no Kaggle or Vast token). Build the bundle once with mac/build_bundle.sh.
+# Restartable: rsync copies only what is missing or changed.
 set -euo pipefail
 HOST=${1:?HOST}; PORT=${2:?PORT}
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CACHE=${CACHE:-$HOME/Desktop/GA-ECBM/data_cache}
-SSH="ssh -p $PORT -o StrictHostKeyChecking=accept-new"
-rsync -az --delete --exclude __pycache__ --exclude '*.pyc' -e "$SSH" "$HERE/" "root@$HOST:/workspace/xmed_repro/"
-echo "code copied to /workspace/xmed_repro"
-if $SSH "root@$HOST" test -f /workspace/data/celeba_root/celeba/SOURCE.json; then
-  echo "CelebA already prepared on the instance"
-elif [ -f "$CACHE/celeba-dataset.zip" ]; then
-  rsync -a --partial --progress -e "$SSH" "$CACHE/celeba-dataset.zip" "root@$HOST:/workspace/"
-else
-  echo "no $CACHE/celeba-dataset.zip: CelebA jobs will fail until it is copied (see the comment at the top)"
-fi
+BUNDLE=${BUNDLE:-$HOME/Desktop/GA-ECBM/vast_bundle}
+[ -f "$BUNDLE/BUNDLE.json" ] || { echo "no $BUNDLE/BUNDLE.json: run bash xmed_repro/mac/build_bundle.sh first"; exit 1; }
+SSH="ssh -p $PORT -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30"
+REMOTE="root@$HOST"
+
+echo "== rsync on the instance"                     # the PyTorch image has none
+$SSH "$REMOTE" 'command -v rsync >/dev/null || { apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends rsync >/dev/null; }; mkdir -p /workspace/data /root/.cache/torch/hub/checkpoints'
+
+# -rlpt: no owner / group, so the files belong to root on the instance (git refuses repositories of other users)
+SYNC=(rsync -rlpt --partial -e "$SSH")
+echo "== code"
+"${SYNC[@]}" -z --delete --exclude __pycache__ --exclude '*.pyc' "$HERE/" "$REMOTE:/workspace/xmed_repro/"
+# the Kaggle code the CPU tests compare with (tests/test_xmed_repro.py reads them from the repository root)
+REFS="cub/ga_ecbm.py cub/notebooks/seed42/ga_ecbm_cub_score_kaggle.ipynb"
+$SSH "$REMOTE" "mkdir -p /workspace/cub/notebooks/seed42"
+for ref in $REFS; do "${SYNC[@]}" -z "$HERE/../$ref" "$REMOTE:/workspace/$ref"; done
+echo "== official code"
+"${SYNC[@]}" "$BUNDLE/ECBM/" "$REMOTE:/workspace/ECBM/"
+echo "== weights"
+"${SYNC[@]}" "$BUNDLE/torch_home/hub/checkpoints/" "$REMOTE:/root/.cache/torch/hub/checkpoints/"
+echo "== data: CUB 1.1 GB + CelebA 0.2 GB (several minutes, depends on the upload speed of this network)"
+started=$(date +%s)
+"${SYNC[@]}" --stats --exclude 'CUB_200_2011/segmentations' --exclude 'CUB_200_2011/attributes' \
+  --exclude 'CUB_200_2011/parts' "$BUNDLE/data/" "$REMOTE:/workspace/data/" | grep -i "total\|sent" || true
+echo "data pushed in $(( ($(date +%s) - started) / 60 )) min"

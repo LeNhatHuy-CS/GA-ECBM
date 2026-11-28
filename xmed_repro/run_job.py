@@ -2,7 +2,7 @@
 
 Usage: python run_job.py JOB [--work /workspace] [--num-workers N] [--print-config]
 
-Layout under --work (setup_instance.sh creates it):
+Layout under --work (mac/push.sh copies it, start.sh checks it):
   ECBM/              official clone at d38c43a, patched (patch_official.py)
   data/CUB/          train.pkl, val.pkl, test.pkl, images/   (prepare_cub.py)
   data/celeba_root/  celeba/ in torchvision's layout          (prepare_celeba.py)

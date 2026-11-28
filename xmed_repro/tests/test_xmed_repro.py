@@ -29,6 +29,7 @@ import os
 import random
 import runpy
 import shutil
+import zipfile
 import subprocess
 import sys
 import tempfile
@@ -360,10 +361,35 @@ def fake_kaggle_celeba(root, n=600):
 @test
 def celeba_folder_split_and_dtype():
     from prepare_celeba import prepare
+    import prepare_celeba
     source, out = WORK / "kaggle_celeba", WORK / "data" / "celeba_root"
     n = fake_kaggle_celeba(source)
-    report = prepare(source, out, limit_check=n)
-    assert report["missing_images"] == 0 and report["md5_ok"] is False and "placeholder" in report["identity"]
+    report = prepare(source, out, REPO, limit_check=n)
+    images = out / "celeba" / "img_align_celeba"
+    assert report["md5_ok"] is False and "placeholder" in report["identity"] and report["n_listed"] == n
+    assert report["n_images"] == n // 12 == len(list(images.iterdir())), "only the officially drawn 1/12 is kept"
+    assert report["split"] == {"train": 35, "val": 5, "test": 10}
+    prepare_celeba.check(out, REPO, limit_check=n)
+    archive = WORK / "celeba-dataset.zip"                               # same result from the zip, as on the Mac
+    with zipfile.ZipFile(archive, "w") as handle:
+        for path in sorted(source.rglob("*")):
+            if path.is_file():
+                handle.write(path, path.relative_to(source))
+    from_zip = WORK / "data" / "celeba_from_zip"
+    prepare(archive, from_zip, REPO, limit_check=n)
+    assert (from_zip / "celeba" / "images_used.txt").read_text() == (out / "celeba" / "images_used.txt").read_text()
+    kept = sorted((from_zip / "celeba" / "img_align_celeba").iterdir())    # a damaged copy must stop the check
+    for target, damage, expected in ((kept[0], Path.unlink, "missing"), (kept[1], lambda t: t.write_bytes(b"x"), "sizes")):
+        saved = target.read_bytes()
+        damage(target)
+        try:
+            prepare_celeba.check(from_zip, REPO, limit_check=n)
+            failed = None
+        except AssertionError as error:
+            failed = str(error)
+        target.write_bytes(saved)
+        assert failed and expected in failed, (expected, failed)
+    prepare_celeba.check(from_zip, REPO, limit_check=n)
     os.environ["CELEBA_SKIP_MD5"] = "1"
     from compat_run import apply_shims
     apply_shims()
