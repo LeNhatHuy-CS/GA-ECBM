@@ -18,7 +18,7 @@ search() {                  # fitting offers for N GPUs, cheapest first, as JSON
   local n=$1
   "$VAST" search offers "num_gpus=$n gpu_name=RTX_3090 rentable=true verified=true reliability>0.98 \
 cuda_vers>=12.4 disk_space>=$DISK inet_down>=200 inet_up>=100 cpu_cores_effective>=$((n * 6)) cpu_ram>=$((n * 16))" \
-    -o dph_total --raw
+    -o dph_total --limit 500 --storage "$DISK" --raw          # full list; price with our disk size
 }
 credit() { "$VAST" show user --raw 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("credit", ""))' 2>/dev/null || true; }
 case "${1:-}" in
@@ -28,9 +28,13 @@ case "${1:-}" in
   create)
     OFFER=${2:?OFFER_ID}; STAGE=${3:?STAGE (1, 2 or 3)}
     N=4; [ "$STAGE" = 1 ] && N=1
-    PRICE=$(search "$N" | python3 -c "import json, sys
+    PRICE=""
+    for attempt in 1 2 3; do                  # Vast returns a varying subset of the offers: look a few times
+      PRICE=$(search "$N" | python3 -c "import json, sys
 offers = {str(o['id']): o['dph_total'] for o in json.load(sys.stdin)}
 print(offers.get('$OFFER', ''))")
+      [ -n "$PRICE" ] && break
+    done
     [ -n "$PRICE" ] || { echo "offer $OFFER is not in the fitting list for $N GPU(s) (taken, or below the filters)"; exit 1; }
     python3 "$HERE/budget.py" check "$STAGE" "$PRICE" "$N"
     BEFORE=$(credit)

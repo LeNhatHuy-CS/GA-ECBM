@@ -31,6 +31,12 @@ echo "== weights"
 "${SYNC[@]}" "$BUNDLE/torch_home/hub/checkpoints/" "$REMOTE:/root/.cache/torch/hub/checkpoints/"
 echo "== data: CUB 1.1 GB + CelebA 0.2 GB (several minutes, depends on the upload speed of this network)"
 started=$(date +%s)
-"${SYNC[@]}" --stats --exclude 'CUB_200_2011/segmentations' --exclude 'CUB_200_2011/attributes' \
-  --exclude 'CUB_200_2011/parts' "$BUNDLE/data/" "$REMOTE:/workspace/data/" | grep -i "total\|sent" || true
+for attempt in 1 2 3 4 5 6; do                 # a dropped connection resumes where it stopped (--partial)
+  if "${SYNC[@]}" --stats --exclude 'CUB_200_2011/segmentations' --exclude 'CUB_200_2011/attributes' \
+       --exclude 'CUB_200_2011/parts' "$BUNDLE/data/" "$REMOTE:/workspace/data/" > /tmp/push_stats.$$ 2>&1; then
+    grep -i "total\|sent" /tmp/push_stats.$$ || true; rm -f /tmp/push_stats.$$; break
+  fi
+  tail -n 2 /tmp/push_stats.$$; echo "data copy interrupted (attempt $attempt/6), resuming in 20 s"; sleep 20
+  [ "$attempt" = 6 ] && { echo "data copy failed 6 times"; exit 1; }
+done
 echo "data pushed in $(( ($(date +%s) - started) / 60 )) min"
