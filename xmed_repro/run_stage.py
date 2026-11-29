@@ -2,7 +2,7 @@
 
 Usage (on the instance, inside tmux):
   python run_stage.py 2 [--gpus 0,1,2,3] [--work /workspace] [--num-workers N]
-  python run_stage.py 2 --dry-run [--price 0.623]      plan, projected makespan and cost (no GPU needed)
+  python run_stage.py 2 --dry-run [--price 0.855]      plan, projected makespan and cost (no GPU needed)
 
 - Longest jobs first (LPT): with 4 GPUs the stage ends close to its longest job.
 - One job per GPU at a time; each job is a separate process with CUDA_VISIBLE_DEVICES=<gpu>.
@@ -91,7 +91,7 @@ def main():
     parser.add_argument("--num-workers", type=int)
     parser.add_argument("--only", nargs="+", help="run only these jobs of the stage")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--price", type=float, default=0.623, help="instance price in USD per hour (dry run)")
+    parser.add_argument("--price", type=float, default=0.855, help="instance price in USD per hour (dry run)")
     options = parser.parse_args()
 
     stage_jobs = [j for j in jobs.STAGES[options.stage] if not options.only or j.name in options.only]
@@ -107,9 +107,10 @@ def main():
     if options.dry_run:
         for job, gpu, start, end in plan:
             print(f"GPU {gpus[gpu]}: {start:5.1f} h -> {end:5.1f} h  {job.name}")
+        rented = makespan + jobs.SETUP_HOURS
         print(f"stage {options.stage}: {len(stage_jobs)} jobs, {sum(j.est_hours for j in stage_jobs):.1f} GPU-hours, "
-              f"makespan {makespan:.1f} h on {len(gpus)} GPUs, about {makespan * options.price:.2f} USD "
-              f"at {options.price} USD/h (estimates; stage 1 measures the real speed)")
+              f"makespan {makespan:.1f} h on {len(gpus)} GPUs (+{jobs.SETUP_HOURS} h setup), about "
+              f"{rented * options.price:.2f} USD at {options.price} USD/h (estimates; stage 1 measures the real speed)")
         return
 
     work = Path(options.work)

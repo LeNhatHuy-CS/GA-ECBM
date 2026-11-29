@@ -36,16 +36,18 @@ rates) and `cases_val_<variant>.npz` (per case and subset) for the paired statis
 
 ## Stages
 
-Each stage is a separate rental: rent → `launch.sh` (copy + start) → pull → **Destroy**. Estimates for 4× RTX 3090 at
-0.623 USD/h (`python run_stage.py N --dry-run`); stage 1 measures the real seconds per epoch (`python status.py`).
+Three rentals, each: rent → `launch.sh` (copy + start) → pull → **Destroy**. Three seeds (42, 123, 2026) for every
+model and ablation. Estimates at the prices of 29/11/2026 for verified machines (1× RTX 3090 0.188 USD/h, 4× RTX 3090
+0.855 USD/h), with 0.4 h of setup per rental (`python run_stage.py N --dry-run --price P`); stage 1 measures the real
+seconds per epoch (`python status.py`) and the estimates of jobs.py are corrected before stage 2.
 
-| stage | jobs | makespan | cost |
-|---|---|---|---|
-| 1 | smoke test on 1 GPU: every variant on both datasets, 2 full epochs for timing, resume check | ~45 min | ~0.2 USD |
-| 2 | GA-ECBM × 3 seeds and ECBM seed 42 (reproduction gate), CUB and CelebA | ~9 h | ~5.6 USD |
-| 3 | CUB `ga_base_only` × 3, `ga_unit_gate` × 3, ECBM seeds 123 and 2026 | ~15 h | ~9.5 USD |
-| 4 | CUB `ecbm_clean_targets` × 3; CelebA ECBM seeds 123 and 2026, `ga_base_only` × 3, `ga_unit_gate` × 3 | ~8.5 h | ~5.2 USD |
-| 5 (optional) | CelebA `ga_fixed_init` × 3, `ga_no_mono` × 3 | ~2 h | ~1.3 USD |
+| stage | machine | jobs | rented | cost |
+|---|---|---|---|---|
+| 1 | 1× 3090 | smoke test: every variant on both datasets, 2 full epochs for timing, resume check | ~1 h | ~0.2 USD |
+| 2 | 4× 3090 | GA-ECBM × 3 seeds and ECBM seed 42 (reproduction gate), CUB and CelebA | ~9.4 h | ~8.0 USD |
+| 3 | 4× 3090 | CUB: ECBM seeds 123 and 2026, `ga_base_only`, `ga_unit_gate`, `ecbm_clean_targets` × 3; CelebA: ECBM seeds 123 and 2026, `ga_base_only`, `ga_unit_gate`, `ga_fixed_init`, `ga_no_mono` × 3 (25 jobs) | ~24.8 h | ~21.2 USD |
+
+Total about 29.4 USD. The only decision point is after stage 2.
 
 Before stage 3: `python collect.py` checks the ECBM seed 42 reproduction gate (CUB: concept ≥ 0.971, overall
 ≥ 0.695, class ≥ 0.800; CelebA within 0.02 of 0.876 / 0.478 / 0.343; the paper reports test numbers) and the
@@ -53,12 +55,13 @@ GA-ECBM vs ECBM criteria (intervention AUC +0.02; class −0.5 pt, concept −0.
 
 ## Workflow
 
-Everything except the Python packages is prepared on the Mac, once, so that a rented instance only installs packages,
-checks and trains:
+Everything is prepared on the Mac, once, so that a rented instance only installs what it is given, checks and trains
+(nothing is downloaded there: PyPI, CodaLab, GitHub are only fallbacks):
 
 ```bash
-bash xmed_repro/mac/build_bundle.sh     # ~/Desktop/GA-ECBM/vast_bundle: official code, CUB, CelebA subset, weights, tests
-bash xmed_repro/mac/rehearse.sh         # optional: same Docker image locally (no GPU): push over SSH + every check
+bash xmed_repro/mac/build_bundle.sh     # ~/Desktop/GA-ECBM/vast_bundle: official code, CUB, CelebA subset, weights,
+                                        # Linux wheels (Docker), CPU tests
+bash xmed_repro/mac/rehearse.sh         # optional: same Docker image locally (no GPU, PyPI blocked): push + every check
 ```
 
 CelebA: the official code uses 16,883 of the 202,599 images (`label_dataset_subsample=12`, drawn with
@@ -72,14 +75,14 @@ For each stage (each step that rents or destroys is confirmed first):
 bash xmed_repro/mac/vast.sh offers 4                  # 1 GPU for stage 1; cheapest fitting offers (no cost)
 bash xmed_repro/mac/vast.sh create OFFER_ID           # billing starts
 bash xmed_repro/mac/vast.sh ssh INSTANCE_ID           # -> HOST PORT, once the instance is running
-bash xmed_repro/mac/launch.sh HOST PORT 2             # push ~1.4 GB, then start.sh 2 in the background on the instance
+bash xmed_repro/mac/launch.sh HOST PORT 2             # push ~1.55 GB, then start.sh 2 in the background on the instance
 bash xmed_repro/mac/status.sh HOST PORT               # log, epochs, s/epoch, last validation numbers, GPUs
 bash xmed_repro/mac/pull.sh HOST PORT                 # results to ~/Desktop/GA-ECBM/vast_runs (no .ckpt by default)
 python xmed_repro/collect.py                          # table + criteria
 bash xmed_repro/mac/vast.sh destroy INSTANCE_ID       # billing stops (Stop would keep billing the disk)
 ```
 
-`start.sh STAGE` on the instance: installs the packages (about 2 min), patches the official clone, checks the weights,
+`start.sh STAGE` on the instance: installs the packages from the pushed wheels (about 1 min), patches the official clone, checks the weights,
 CUB (counts, concept vectors) and CelebA (official draw, sizes), runs the CPU tests, records versions and hardware
 (`runs/versions.json`; stops if no GPU, too little `/dev/shm` or disk), then runs `run_stage.py STAGE`. Its log is
 `runs/start.log`; `runs/stage<N>.exit` holds the exit code at the end. If a job or the instance stops, run
@@ -109,6 +112,6 @@ CUB (counts, concept vectors) and CelebA (official draw, sizes), runs the CPU te
 | [`run_job.py`](run_job.py), [`run_stage.py`](run_stage.py), [`score.py`](score.py), [`status.py`](status.py), [`collect.py`](collect.py) | train one job, run a stage on all GPUs, score, monitor, collect |
 | [`prepare_cub.py`](prepare_cub.py), [`prepare_celeba.py`](prepare_celeba.py) | build (Mac) and check (instance) the data |
 | [`start.sh`](start.sh), [`requirements.txt`](requirements.txt) | the one command on the instance: packages, checks, stage |
-| [`mac/build_bundle.sh`](mac/build_bundle.sh), [`mac/rehearse.sh`](mac/rehearse.sh) | bundle on the Mac, local rehearsal in Docker |
+| [`mac/build_bundle.sh`](mac/build_bundle.sh), [`mac/download_wheels.sh`](mac/download_wheels.sh), [`mac/rehearse.sh`](mac/rehearse.sh) | bundle on the Mac, Linux wheels, local rehearsal in Docker |
 | [`mac/vast.sh`](mac/vast.sh), [`mac/launch.sh`](mac/launch.sh), [`mac/push.sh`](mac/push.sh), [`mac/status.sh`](mac/status.sh), [`mac/pull.sh`](mac/pull.sh) | rent / destroy, copy up and start, follow, copy results down |
 | [`tests/test_xmed_repro.py`](tests/test_xmed_repro.py) | CPU checks (no training) |

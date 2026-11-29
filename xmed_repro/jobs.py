@@ -3,7 +3,7 @@
 Job name: <dataset>_<variant>_s<seed>, dataset "cub" or "cel" (CelebA). Smoke jobs (stage 1) start with "smoke_".
 Hours are estimates for one RTX 3090 in FP32 (training + scoring on validation), from the Kaggle T4 FP16 runs
 (146 s/epoch for CUB) with an assumed 1.8x speed-up; stage 1 measures the real s/epoch and run_stage.py --dry-run
-prints the projected makespan and cost.
+prints the projected makespan and cost (with SETUP_HOURS per rental).
 
 python jobs.py            lists the stages
 """
@@ -68,17 +68,18 @@ SMOKE = [
 ]
 
 STAGES = {
-    "1": SMOKE,
+    # one rental each (rent -> launch -> pull -> Destroy); the only decision point is after stage 2
+    "1": SMOKE,                                                            # 1x RTX 3090
     # GA first; ECBM seed 42 is the reproduction gate (compare with the paper before renting stage 3)
     "2": runs("cel", "ga") + [job("cel", "ecbm", 42)] + runs("cub", "ga") + [job("cub", "ecbm", 42)],
-    "3": runs("cub", "ga_base_only") + runs("cub", "ga_unit_gate") + runs("cub", "ecbm", (123, 2026)),
-    # ECBM_clean_targets only on CUB: on CelebA it is the official ECBM (float concepts are copied by .long())
-    "4": runs("cub", "ecbm_clean_targets") + runs("cel", "ecbm", (123, 2026)) + runs("cel", "ga_base_only")
-         + runs("cel", "ga_unit_gate"),
-    # optional, CelebA only
-    "5": runs("cel", "ga_fixed_init") + runs("cel", "ga_no_mono"),
+    # everything else in one rental: ECBM seeds 123 / 2026 and every ablation, 3 seeds. ECBM_clean_targets only on
+    # CUB (on CelebA it is the official ECBM: float concepts are copied by .long()); fixed_init / no_mono only on
+    # CelebA (they fill GPUs that would otherwise wait for the CUB jobs: about +1 h)
+    "3": runs("cub", "ecbm", (123, 2026)) + runs("cub", "ga_base_only") + runs("cub", "ga_unit_gate")
+         + runs("cub", "ecbm_clean_targets") + runs("cel", "ecbm", (123, 2026)) + runs("cel", "ga_base_only")
+         + runs("cel", "ga_unit_gate") + runs("cel", "ga_fixed_init") + runs("cel", "ga_no_mono"),
 }
-
+SETUP_HOURS = 0.4            # per rental: push (~1.4 GB), packages, checks, then pull and Destroy
 ALL = {j.name: j for jobs in STAGES.values() for j in jobs}
 assert len(ALL) == sum(len(jobs) for jobs in STAGES.values()), "job names must be unique"
 

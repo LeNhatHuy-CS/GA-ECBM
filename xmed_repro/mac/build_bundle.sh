@@ -11,6 +11,7 @@
 #   data/CUB, data/raw    CUB images + the CBM split (relative symlinks; segmentations/attributes/parts not copied)
 #   data/celeba_root      lists of all 202,599 images + the 16,883 images the official code draws (184 MB)
 #   torch_home            ResNet-101 IMAGENET1K_V2 weights (the official backbone)
+#   wheels                Python packages missing in the instance image (mac/download_wheels.sh, needs Docker)
 #   BUNDLE.json           what is inside, with the checks
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,6 +57,15 @@ TORCH_HOME="$BUNDLE/torch_home" "$PY" -I -W ignore -c "
 from torchvision.models import resnet101, ResNet101_Weights
 resnet101(weights=ResNet101_Weights.IMAGENET1K_V2); print('ok')"
 
+echo "== Python wheels for the instance (in the instance image, with Docker)"
+if [ -f "$BUNDLE/wheels/MISSING_IN_IMAGE.txt" ] && cmp -s "$HERE/requirements.txt" "$BUNDLE/wheels/REQUIREMENTS.txt"; then
+  echo "already downloaded"
+elif docker info >/dev/null 2>&1; then
+  BUNDLE="$BUNDLE" bash "$HERE/mac/download_wheels.sh" && cp "$HERE/requirements.txt" "$BUNDLE/wheels/REQUIREMENTS.txt"
+else
+  echo "Docker is not running: no wheels, the instance will install from PyPI (start Docker Desktop and run again)"
+fi
+
 echo "== CPU tests (tests/test_xmed_repro.py)"
 "$PY" -W ignore "$HERE/tests/test_xmed_repro.py" --official "$BUNDLE/ECBM" > "$BUNDLE/tests.log" 2>&1 \
   || { tail -n 30 "$BUNDLE/tests.log"; echo "TESTS FAILED"; exit 1; }
@@ -84,7 +94,8 @@ report = {
     "weights": {"file": weights.name, "sha256": sha},
     "copied_by_push": {"ECBM": size(bundle / "ECBM"),
                        "cub": size(bundle / "data/raw", skip=("segmentations", "attributes", "parts")),
-                       "celeba": size(bundle / "data/celeba_root"), "weights": size(bundle / "torch_home")},
+                       "celeba": size(bundle / "data/celeba_root"), "weights": size(bundle / "torch_home"),
+                       "wheels": size(bundle / "wheels")},
 }
 (bundle / "BUNDLE.json").write_text(json.dumps(report, indent=2))
 total = sum(v["mb"] for v in report["copied_by_push"].values())

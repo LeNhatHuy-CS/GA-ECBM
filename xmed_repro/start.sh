@@ -3,8 +3,8 @@
 #   bash /workspace/xmed_repro/start.sh STAGE [run_stage.py options]     (mac/launch.sh starts it in the background)
 #
 # Needs what mac/push.sh copies from the Mac bundle: /workspace/xmed_repro, /workspace/ECBM (official clone at
-# d38c43a), /workspace/data/{raw,CUB,celeba_root}, the ResNet-101 weights in ~/.cache/torch. Only the Python packages
-# are downloaded (PyPI); missing CUB files (CodaLab), weights or official code (GitHub) are fetched as a fallback.
+# d38c43a), /workspace/data/{raw,CUB,celeba_root}, /workspace/wheels (Python packages), the ResNet-101 weights in
+# ~/.cache/torch. Nothing is downloaded; PyPI, CodaLab, GitHub and download.pytorch.org are only fallbacks.
 # Restartable: run it again after an interruption; finished jobs are skipped, interrupted ones resume.
 # START_CHECK_ONLY=1: stop after the checks, no GPU needed (local rehearsal in the same Docker image).
 set -euo pipefail
@@ -37,9 +37,16 @@ if cmp -s "$HERE/requirements.txt" "$WORK/.packages_ok" 2>/dev/null; then
   echo "already installed"
 else
   pip_install() { python -m pip install -q --disable-pip-version-check --root-user-action=ignore "$@"; }
-  pip_install "pip<24.1"                                     # newer pip rejects the metadata of pytorch-lightning 1.6.4
-  pip_install -r "$HERE/requirements.txt"
-  pip_install --no-deps pytorch-lightning==1.6.4
+  install_all() {                                            # newer pip rejects the metadata of pytorch-lightning 1.6.4
+    pip_install "$@" "pip<24.1" && pip_install "$@" -r "$HERE/requirements.txt" \
+      && pip_install "$@" --no-deps pytorch-lightning==1.6.4
+  }
+  if ls "$WORK"/wheels/*.whl >/dev/null 2>&1 && install_all --no-index --find-links "$WORK/wheels"; then
+    echo "installed from the wheels copied from the Mac (no PyPI)"
+  else
+    echo "no usable wheels in $WORK/wheels: installing from PyPI"
+    install_all
+  fi
   cp "$HERE/requirements.txt" "$WORK/.packages_ok"
 fi
 

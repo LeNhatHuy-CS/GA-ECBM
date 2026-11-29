@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Mac -> instance: the code (xmed_repro) and the bundle (official code, CUB, CelebA subset, weights), about 1.5 GB.
+# Mac -> instance: the code (xmed_repro) and the bundle (official code, CUB, CelebA subset, weights, Python wheels),
+# about 1.55 GB.
 #   bash xmed_repro/mac/push.sh HOST PORT          (HOST, PORT: from "vastai ssh-url <id>", e.g. ssh://root@1.2.3.4:41234)
 # Nothing secret is copied (no Kaggle or Vast token). Build the bundle once with mac/build_bundle.sh.
 # Restartable: rsync copies only what is missing or changed.
@@ -24,6 +25,8 @@ $SSH "$REMOTE" "mkdir -p /workspace/cub/notebooks/seed42"
 for ref in $REFS; do "${SYNC[@]}" -z "$HERE/../$ref" "$REMOTE:/workspace/$ref"; done
 echo "== official code"
 "${SYNC[@]}" "$BUNDLE/ECBM/" "$REMOTE:/workspace/ECBM/"
+echo "== Python wheels"
+[ -d "$BUNDLE/wheels" ] && "${SYNC[@]}" --delete "$BUNDLE/wheels/" "$REMOTE:/workspace/wheels/"
 echo "== weights"
 "${SYNC[@]}" "$BUNDLE/torch_home/hub/checkpoints/" "$REMOTE:/root/.cache/torch/hub/checkpoints/"
 echo "== data: CUB 1.1 GB + CelebA 0.2 GB (several minutes, depends on the upload speed of this network)"
