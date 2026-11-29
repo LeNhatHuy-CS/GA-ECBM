@@ -1,9 +1,13 @@
 """Every run of the reproduction, and the stages in which they are rented.
 
 Job name: <dataset>_<variant>_s<seed>, dataset "cub" or "cel" (CelebA). Smoke jobs (stage 1) start with "smoke_".
-Hours are estimates for one RTX 3090 in FP32 (training + scoring on validation), from the Kaggle T4 FP16 runs
-(146 s/epoch for CUB) with an assumed 1.8x speed-up; stage 1 measures the real s/epoch and run_stage.py --dry-run
-prints the projected makespan and cost (with SETUP_HOURS per rental).
+Hours per job (training 300 epochs + scoring on validation), measured on stage 1 (30/11, one RTX 3090, FP32, with
+compat shim 4 = label loss without the slow lookup):
+  CUB ECBM 65.5 s/epoch (105 s with the official lookup) -> 5.5 h, + about 0.6 h of scoring (gradient inference of
+  official + keep_image on 1,198 val images); GA about 4 s/epoch faster, its scoring takes a minute;
+  CelebA ECBM 9.7 s/epoch (about 100 s with the official lookup) -> 0.8 h; GA a little faster.
+  +10 % for four jobs sharing the CPUs of a 4-GPU machine. run_stage.py --dry-run prints the makespan and cost
+  (with SETUP_HOURS per rental).
 
 python jobs.py            lists the stages
 """
@@ -16,7 +20,7 @@ from repro_variants import expand  # noqa: E402
 
 SEEDS = (42, 123, 2026)
 DATASETS = {"cub": "cub", "cel": "celeba"}
-HOURS = {("cub", "ecbm"): 8.0, ("cub", "ga"): 7.2, ("celeba", "ecbm"): 1.2, ("celeba", "ga"): 1.0}
+HOURS = {("cub", "ecbm"): 6.7, ("cub", "ga"): 5.8, ("celeba", "ecbm"): 1.0, ("celeba", "ga"): 0.9}
 # inference-only variants scored for every run of a kind (score.py)
 SCORE_VARIANTS = {"ecbm": ("official", "keep_image"), "ga": ("posterior", "map", "gate_off")}
 

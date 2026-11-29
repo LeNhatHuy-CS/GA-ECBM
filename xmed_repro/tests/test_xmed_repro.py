@@ -17,7 +17,8 @@ Checks:
     seed set before it (main.py's reseed then gives each run its own seed); CelebA concepts are float;
  9. score.py: the plans (47 CUB subsets, 64 CelebA), author_run_optim equals the copy in the Kaggle score notebook,
     evaluate() runs for GA and ECBM, the inference-only variants reuse round 1;
-10. jobs / run_job / run_stage: unique names, job config, LPT plan; compat shim makes deterministic mode warn-only.
+10. jobs / run_job / run_stage: unique names, job config, LPT plan; compat shim makes deterministic mode warn-only;
+11. compat shim 4: the label loss without the slow lookup equals the official loss and its gradient bit for bit.
 """
 import argparse
 import ast
@@ -525,6 +526,38 @@ def jobs_config_and_plan():
     assert len(plan) == 8 and makespan < sum(j.est_hours for j in jobs.STAGES["2"])
     smoke = jobs.get("smoke_cub_ga")
     assert smoke.epochs == (2, 3)
+
+
+@test
+def label_loss_shim_equals_official():
+    """Shim 4: the label loss with the label as index gives the official values and gradients, bit for bit."""
+    import loss
+    assert loss.EBMLoss_label.forward._repro_direct_index
+    official = loss.EBMLoss_label.forward._official
+    for bs, n, dtype in ((512, 256, torch.int64), (64, 200, torch.int64), (7, 5, torch.float32), (1, 3, torch.int32)):
+        criterion = loss.EBMLoss_label(list(range(n)), device="cpu")
+        seed(bs + n)
+        energy = torch.randn(bs, n, dtype=torch.float64 if bs == 7 else torch.float32)
+        gt = torch.randint(0, n, (bs,)).to(dtype)
+        values, grads = [], []
+        for forward in (official, loss.EBMLoss_label.forward):
+            e = energy.clone().requires_grad_(True)
+            value = forward(criterion, e, gt)
+            value.backward()
+            values.append(value.detach())
+            grads.append(e.grad)
+        assert torch.equal(values[0], values[1]) and torch.equal(grads[0], grads[1]), (bs, n, dtype)
+    criterion = loss.EBMLoss_label(list(range(4)), device="cpu")              # a label outside class_list: as official
+    for bad in (torch.tensor([0, 4]), torch.tensor([0.5, 1.0])):
+        try:
+            criterion(torch.randn(2, 4), bad)
+            raised = False
+        except ValueError:
+            raised = True
+        assert raised, bad
+    shuffled = loss.EBMLoss_label([2, 0, 1], device="cpu")                     # not range(n): the official lookup
+    energy, gt = torch.randn(3, 3), torch.tensor([0, 1, 2])
+    assert torch.equal(shuffled(energy, gt), official(shuffled, energy, gt))
 
 
 @test
