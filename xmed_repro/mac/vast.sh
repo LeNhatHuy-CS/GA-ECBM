@@ -46,7 +46,7 @@ print(offers.get('$OFFER', ''))")
   list)    "$VAST" show instances ;;
   ssh)     url=$("$VAST" ssh-url "${2:?INSTANCE_ID}"); hostport=${url#ssh://root@}; echo "${hostport%:*} ${hostport##*:}" ;;
   destroy)
-    "$VAST" destroy instance "${2:?INSTANCE_ID}"
+    "$VAST" destroy instance "${2:?INSTANCE_ID}" -y < /dev/null      # -y: no confirmation prompt (it waits for input)
     python3 "$HERE/budget.py" close "$2" "$(credit)" ;;
   budget)  python3 "$HERE/budget.py" show ;;
   *)       sed -n 2,11p "$0"; exit 1 ;;
