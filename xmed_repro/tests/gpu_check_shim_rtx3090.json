@@ -1,0 +1,58 @@
+{
+  "cub/ecbm": {
+    "batch": 64,
+    "loss_label calls": 2,
+    "total loss equal (official vs shim)": true,
+    "every loss_label value equal": true,
+    "params with grad": 548,
+    "grad max |diff| official vs official (GPU noise)": 0.007125320378690958,
+    "grad max |diff| official vs shim": 0.0,
+    "grads bit-equal official vs shim": true,
+    "seconds per step official / shim": [
+      1.8,
+      0.8
+    ]
+  },
+  "cub/ga": {
+    "batch": 64,
+    "loss_label calls": 2,
+    "total loss equal (official vs shim)": true,
+    "every loss_label value equal": true,
+    "params with grad": 547,
+    "grad max |diff| official vs official (GPU noise)": 0.016177991405129433,
+    "grad max |diff| official vs shim": 0.0,
+    "grads bit-equal official vs shim": true,
+    "seconds per step official / shim": [
+      1.32,
+      0.75
+    ]
+  },
+  "celeba/ecbm": {
+    "batch": 512,
+    "loss_label calls": 2,
+    "total loss equal (official vs shim)": true,
+    "every loss_label value equal": true,
+    "params with grad": 336,
+    "grad max |diff| official vs official (GPU noise)": 0.0,
+    "grad max |diff| official vs shim": 0.0,
+    "grads bit-equal official vs shim": true,
+    "seconds per step official / shim": [
+      3.72,
+      0.24
+    ]
+  },
+  "celeba/ga": {
+    "batch": 512,
+    "loss_label calls": 2,
+    "total loss equal (official vs shim)": true,
+    "every loss_label value equal": true,
+    "params with grad": 335,
+    "grad max |diff| official vs official (GPU noise)": 0.0,
+    "grad max |diff| official vs shim": 0.0,
+    "grads bit-equal official vs shim": true,
+    "seconds per step official / shim": [
+      3.54,
+      0.25
+    ]
+  }
+}
