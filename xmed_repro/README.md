@@ -73,13 +73,14 @@ For each stage (each step that rents or destroys is confirmed first):
 
 ```bash
 bash xmed_repro/mac/vast.sh offers 4                  # 1 GPU for stage 1; cheapest fitting offers (no cost)
-bash xmed_repro/mac/vast.sh create OFFER_ID           # billing starts
+bash xmed_repro/mac/vast.sh create OFFER_ID 2         # billing starts; refused if spent + estimate > 30 USD
 bash xmed_repro/mac/vast.sh ssh INSTANCE_ID           # -> HOST PORT, once the instance is running
 bash xmed_repro/mac/launch.sh HOST PORT 2             # push ~1.55 GB, then start.sh 2 in the background on the instance
 bash xmed_repro/mac/status.sh HOST PORT               # log, epochs, s/epoch, last validation numbers, GPUs
 bash xmed_repro/mac/pull.sh HOST PORT                 # results to ~/Desktop/GA-ECBM/vast_runs (no .ckpt by default)
 python xmed_repro/collect.py                          # table + criteria
-bash xmed_repro/mac/vast.sh destroy INSTANCE_ID       # billing stops (Stop would keep billing the disk)
+bash xmed_repro/mac/vast.sh destroy INSTANCE_ID       # billing stops (Stop would keep billing the disk); ledger
+bash xmed_repro/mac/vast.sh budget                    # every rental, spent so far, what is left of the 30 USD
 ```
 
 `start.sh STAGE` on the instance: installs the packages from the pushed wheels (about 1 min), patches the official clone, checks the weights,
@@ -113,5 +114,5 @@ CUB (counts, concept vectors) and CelebA (official draw, sizes), runs the CPU te
 | [`prepare_cub.py`](prepare_cub.py), [`prepare_celeba.py`](prepare_celeba.py) | build (Mac) and check (instance) the data |
 | [`start.sh`](start.sh), [`requirements.txt`](requirements.txt) | the one command on the instance: packages, checks, stage |
 | [`mac/build_bundle.sh`](mac/build_bundle.sh), [`mac/download_wheels.sh`](mac/download_wheels.sh), [`mac/rehearse.sh`](mac/rehearse.sh) | bundle on the Mac, Linux wheels, local rehearsal in Docker |
-| [`mac/vast.sh`](mac/vast.sh), [`mac/launch.sh`](mac/launch.sh), [`mac/push.sh`](mac/push.sh), [`mac/status.sh`](mac/status.sh), [`mac/pull.sh`](mac/pull.sh) | rent / destroy, copy up and start, follow, copy results down |
+| [`mac/vast.sh`](mac/vast.sh), [`mac/budget.py`](mac/budget.py), [`mac/launch.sh`](mac/launch.sh), [`mac/push.sh`](mac/push.sh), [`mac/status.sh`](mac/status.sh), [`mac/pull.sh`](mac/pull.sh) | rent / destroy with a 30 USD budget, copy up and start, follow, copy results down |
 | [`tests/test_xmed_repro.py`](tests/test_xmed_repro.py) | CPU checks (no training) |

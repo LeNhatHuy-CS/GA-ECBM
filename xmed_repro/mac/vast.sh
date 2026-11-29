@@ -3,25 +3,47 @@
 #   bash xmed_repro/mac/vast.sh key                    once: add ~/.ssh/id_ed25519.pub to the account (new instances get it)
 #   bash xmed_repro/mac/vast.sh balance                credit left, in USD
 #   bash xmed_repro/mac/vast.sh offers [N_GPUS]        rentable offers that fit, cheapest first (no cost; 1 or 4 GPUs)
-#   bash xmed_repro/mac/vast.sh create OFFER_ID        rent the offer: billing starts
+#   bash xmed_repro/mac/vast.sh create OFFER_ID STAGE  rent the offer for a stage: billing starts. Refused if the offer
+#                                                      is not in the fitting list or the budget (30 USD) would be passed
 #   bash xmed_repro/mac/vast.sh list                   your instances and their state
 #   bash xmed_repro/mac/vast.sh ssh INSTANCE_ID        prints "HOST PORT" for launch.sh / status.sh / pull.sh
 #   bash xmed_repro/mac/vast.sh destroy INSTANCE_ID    delete the instance and its disk: billing stops (pull first)
+#   bash xmed_repro/mac/vast.sh budget                 every rental, total spent, what is left of the budget
 set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
 VAST=${VAST:-$HOME/Desktop/GA-ECBM/.venv_vast/bin/vastai}
 IMAGE=pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
 DISK=${DISK:-40}            # GB: image ~7, packages ~2, data 1.5, checkpoints ~1 per job
+search() {                  # fitting offers for N GPUs, cheapest first, as JSON
+  local n=$1
+  "$VAST" search offers "num_gpus=$n gpu_name=RTX_3090 rentable=true verified=true reliability>0.98 \
+cuda_vers>=12.4 disk_space>=$DISK inet_down>=200 inet_up>=100 cpu_cores_effective>=$((n * 6)) cpu_ram>=$((n * 16))" \
+    -o dph_total --raw
+}
+credit() { "$VAST" show user --raw 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("credit", ""))' 2>/dev/null || true; }
 case "${1:-}" in
   key)     "$VAST" create ssh-key "$(cat "$HOME/.ssh/id_ed25519.pub")" -y ;;
-  balance) "$VAST" show user --raw | python3 -c 'import json, sys; print(f"credit: {json.load(sys.stdin)[\"credit\"]:.2f} USD")' ;;
-  offers)
-    N=${2:-4}
-    "$VAST" search offers "num_gpus=$N gpu_name=RTX_3090 rentable=true verified=true reliability>0.98 \
-cuda_vers>=12.4 disk_space>=$DISK inet_down>=200 inet_up>=100 cpu_cores_effective>=$((N * 6)) cpu_ram>=$((N * 16))" \
-      -o dph_total --raw | python3 "$(dirname "$0")/offers_table.py" ;;
-  create)  "$VAST" create instance "${2:?OFFER_ID}" --image "$IMAGE" --disk "$DISK" --ssh --direct ;;
+  balance) echo "credit: $(credit) USD" ;;
+  offers)  search "${2:-4}" | python3 "$HERE/offers_table.py" ;;
+  create)
+    OFFER=${2:?OFFER_ID}; STAGE=${3:?STAGE (1, 2 or 3)}
+    N=4; [ "$STAGE" = 1 ] && N=1
+    PRICE=$(search "$N" | python3 -c "import json, sys
+offers = {str(o['id']): o['dph_total'] for o in json.load(sys.stdin)}
+print(offers.get('$OFFER', ''))")
+    [ -n "$PRICE" ] || { echo "offer $OFFER is not in the fitting list for $N GPU(s) (taken, or below the filters)"; exit 1; }
+    python3 "$HERE/budget.py" check "$STAGE" "$PRICE" "$N"
+    BEFORE=$(credit)
+    OUT=$("$VAST" create instance "$OFFER" --image "$IMAGE" --disk "$DISK" --ssh --direct --raw)
+    ID=$(echo "$OUT" | python3 -c 'import re, sys; m = re.search(r"new_contract\W+(\d+)", sys.stdin.read()); print(m.group(1) if m else "")')
+    [ -n "$ID" ] || { echo "create failed: $OUT"; exit 1; }
+    python3 "$HERE/budget.py" open "$STAGE" "$OFFER" "$PRICE" "$N" "$ID" "$BEFORE"
+    echo "instance $ID created for stage $STAGE at $PRICE USD/h (billing started); HOST PORT: bash $0 ssh $ID" ;;
   list)    "$VAST" show instances ;;
   ssh)     url=$("$VAST" ssh-url "${2:?INSTANCE_ID}"); hostport=${url#ssh://root@}; echo "${hostport%:*} ${hostport##*:}" ;;
-  destroy) "$VAST" destroy instance "${2:?INSTANCE_ID}" ;;
-  *)       sed -n 2,9p "$0"; exit 1 ;;
+  destroy)
+    "$VAST" destroy instance "${2:?INSTANCE_ID}"
+    python3 "$HERE/budget.py" close "$2" "$(credit)" ;;
+  budget)  python3 "$HERE/budget.py" show ;;
+  *)       sed -n 2,11p "$0"; exit 1 ;;
 esac
