@@ -8,6 +8,9 @@ compat shim 4 = label loss without the slow lookup):
   CelebA ECBM 9.7 s/epoch (about 100 s with the official lookup) -> 0.8 h; GA a little faster.
   +10 % for four jobs sharing the CPUs of a 4-GPU machine. run_stage.py --dry-run prints the makespan and cost
   (with SETUP_HOURS per rental).
+Stage 2 (30/11, 4x 3090, four jobs at once) measured: CUB GA 285-287 min, CUB ECBM 422 min (310 min training +
+57 min per ECBM scoring variant on val: gradient inference is slower than estimated), CelebA GA 48-50 min,
+CelebA ECBM 55 min; HOURS below are these numbers.
 
 python jobs.py            lists the stages
 """
@@ -20,7 +23,7 @@ from repro_variants import expand  # noqa: E402
 
 SEEDS = (42, 123, 2026)
 DATASETS = {"cub": "cub", "cel": "celeba"}
-HOURS = {("cub", "ecbm"): 6.7, ("cub", "ga"): 5.8, ("celeba", "ecbm"): 1.0, ("celeba", "ga"): 0.9}
+HOURS = {("cub", "ecbm"): 7.1, ("cub", "ga"): 4.9, ("celeba", "ecbm"): 0.95, ("celeba", "ga"): 0.85}
 # inference-only variants scored for every run of a kind (score.py)
 SCORE_VARIANTS = {"ecbm": ("official", "keep_image"), "ga": ("posterior", "map", "gate_off")}
 
