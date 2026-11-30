@@ -4,9 +4,9 @@
 #   nohup bash xmed_repro/mac/autopull.sh HOST PORT STAGE [INSTANCE_ID] > ~/Desktop/GA-ECBM/vast_runs/autopull_stageN.log 2>&1 &
 # Checks every 5 minutes for /workspace/runs/stage<N>.exit. After the pull, the instance logs of the stage (start.log,
 # tests.log, versions.json, stage<N>.*) are also kept in vast_runs/stage<N>_logs/ (the next stage overwrites start.log).
-# Billing: by default nothing is done on Vast. Only with AUTO_STOP=1 and INSTANCE_ID (agreed by the user) the instance
-# is stopped after a complete pull (GPU billing ends, the disk stays and is billed at a few cents per day; Destroy
-# remains a separate, manual step). An incomplete pull never stops anything.
+# Billing: by default nothing is done on Vast. With INSTANCE_ID and AUTO_DESTROY=1 (user's choice since 30/11: destroy
+# as soon as the results are safely on the Mac) the instance is destroyed after a complete pull; with AUTO_STOP=1 it
+# is only stopped (GPU billing ends, the disk stays). An incomplete pull never stops or destroys anything.
 set -uo pipefail
 HOST=${1:?HOST}; PORT=${2:?PORT}; STAGE=${3:?STAGE}; INSTANCE=${4:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -47,7 +47,9 @@ if [ -z "$ok" ]; then
 fi
 say "pull complete: $(du -sh "$DEST" | cut -f1) in $DEST"
 
-if [ "${AUTO_STOP:-0}" = 1 ] && [ -n "$INSTANCE" ]; then
+if [ "${AUTO_DESTROY:-0}" = 1 ] && [ -n "$INSTANCE" ]; then
+  bash "$HERE/vast.sh" destroy "$INSTANCE" && say "instance $INSTANCE destroyed (billing ended)"
+elif [ "${AUTO_STOP:-0}" = 1 ] && [ -n "$INSTANCE" ]; then
   VAST=${VAST:-$HOME/Desktop/GA-ECBM/.venv_vast/bin/vastai}
   "$VAST" stop instance "$INSTANCE" < /dev/null && say "instance $INSTANCE stopped (GPU billing ended; Destroy still to do)"
 else
