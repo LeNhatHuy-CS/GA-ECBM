@@ -1,11 +1,21 @@
-# Derm7pt labels re-attached locally (dataset licence: CC BY-NC-ND 4.0, no redistribution)
-results/derm7pt/with_labels/
-# datasets, checkpoints and caches (do not use a "Derm7pt/" pattern: case-insensitive file systems would also ignore derm7pt/)
-release_v0/
+# datasets, bundles, checkpoints and caches
 CUB_200_2011/
+celeba_root/
+vast_bundle/
+vast_runs/
+*.pt
 *.pth
 *.ckpt
 __pycache__/
 *.pyc
+.pytest_cache/
+*.egg-info/
+build/
 .ipynb_checkpoints/
 .DS_Store
+# LaTeX intermediates
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out

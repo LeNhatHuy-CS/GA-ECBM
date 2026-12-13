@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ga-ecbm"
+version = "1.0.0"
+description = "GA-ECBM: gated additive energy-based concept bottleneck models, run inside the official ECBM code"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+# Dependencies are installed from requirements.txt, then pytorch-lightning==1.6.4 with --no-deps (its metadata is
+# rejected by pip>=24.1 and its own pins do not install on Python 3.11); torch / torchvision match your CUDA build
+# (the experiments used 2.5.1 / 0.20.1). See README.md.
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+figures = ["matplotlib>=3.8", "pillow"]
+
+[tool.setuptools.packages.find]
+include = ["ga_ecbm*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = ["ignore"]

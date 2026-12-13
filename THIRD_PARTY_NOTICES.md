@@ -2,11 +2,12 @@
 
 ## ECBM (xmed-lab/ECBM)
 
-The CUB experiments run the official ECBM implementation, cloned at commit
+The experiments run the official ECBM implementation, cloned at commit
 `d38c43aeb22a44465aa5344af5a3b7bad72211ae` from <https://github.com/xmed-lab/ECBM>. This repository does not copy that
-code; it contains a patch with a few context lines from it (`cub/official_repo.patch`, `results/cub/seed*/patches.diff`)
-and modules that subclass its classes (`cub/ga_ecbm.py`, `cub/ga_litmodel.py`). The Derm7pt notebook re-implements the
-ECBM design for categorical concepts. ECBM is distributed under the following license:
+code. It contains exact-string edits applied to a clone (`ga_ecbm/official/patch.py`, `kaggle/official_repo.patch`,
+`kaggle/results/seed*/patches.diff`, with a few context lines from the official files), and modules that subclass or
+call its classes (`ga_ecbm/`, `kaggle/ga_ecbm.py`, `kaggle/ga_litmodel.py`). The ECBM inference used for scoring
+(`ga_ecbm/scoring/ecbm_inference.py`) follows `GradientInference.run_optim` of the official code. ECBM is distributed under the following license:
 
 ```
 MIT License
@@ -39,7 +40,7 @@ Intervention, and Probabilistic Interpretations. ICLR 2024.
 
 - CUB-200-2011: C. Wah, S. Branson, P. Welinder, P. Perona, S. Belongie. The Caltech-UCSD Birds-200-2011 Dataset.
   Technical Report CNS-TR-2011-001, Caltech, 2011. Concept annotation and splits: P. W. Koh et al. Concept Bottleneck
-  Models. ICML 2020. Downloaded by the notebooks from the original sources.
-- Derm7pt: J. Kawahara, S. Daneshvar, G. Argenziano, G. Hamarneh. Seven-Point Checklist and Skin Lesion Classification
-  Using Multitask Multimodal Neural Nets. IEEE JBHI 23(2), 2019. Licensed CC BY-NC-ND 4.0; images may not be
-  redistributed. No Derm7pt images, metadata or labels are included in this repository.
+  Models. ICML 2020. Downloaded from the original sources.
+- CelebA: Z. Liu, P. Luo, X. Wang, X. Tang. Deep Learning Face Attributes in the Wild. ICCV 2015. Available for
+  non-commercial research. No CelebA images are included in this repository; `results/` holds per-image predictions,
+  labels and concept values of the test cases (derived from the attribute annotations) for the paired statistics.
