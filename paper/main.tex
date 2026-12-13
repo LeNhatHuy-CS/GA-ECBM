@@ -1,0 +1,509 @@
+\documentclass[runningheads]{llncs}
+%
+% Springer LNCS format. Compiles with pdfLaTeX on Overleaf (llncs.cls and splncs04.bst are part of TeX Live)
+% and with XeLaTeX/Tectonic for local previews.
+%
+% v3 (12/12/2026): test results of Plan D (scored once on 11/12/2026, three seeds) filled in; rewritten after the
+% advisors' feedback of 12/12/2026: the base work (ECBM) and why it was chosen, the reason for each design choice
+% (Table 2), a comparison with related concept models on the same data (Tables 1 and 4), the contributions with
+% their evidence, and figures for the experimental analysis (Figs. 3-6). Figures: ../phan_tich_v3/hinh_va_bootstrap.py.
+% A Vietnamese version of the same paper is main_vi.tex.
+% 13/12/2026: text revised after a self-review (abstract shortened; relation to PCBM-h and autoregressive CBMs; the iterative
+% search marked as ECBM's own approximation; gate initialization rule; CBM/CEM gap, help minus harm and further limits
+% in the discussion). No number was re-computed except help minus harm, which is a subtraction of Table 4 values.
+\ifdefined\XeTeXversion\else
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+% Older llncs versions do not define \orcidID.
+\providecommand{\orcidID}[1]{}
+\raggedbottom % llncs loads article with twoside (flushbottom), which stretches heading space to fill pages
+% Red marker for text that still has to be filled in.
+\newcommand{\pending}[1]{\textcolor{red}{[#1]}}
+\newcommand{\Eclass}{E_{\mathrm{class}}}
+\newcommand{\Eglob}{E_{\mathrm{global}}}
+\newcommand{\softplus}{\operatorname{softplus}}
+\newcommand{\lse}{\operatorname{logsumexp}}
+\newcommand{\pmsd}[1]{{\scriptsize$\pm$#1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\fitwidth}[1]{\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{#1}}
+
+\begin{document}
+
+\title{GA-ECBM: Gated Additive Energy-Based Concept Bottleneck Models for Reliable Concept Interventions}
+\titlerunning{GA-ECBM for Reliable Concept Interventions}
+
+\author{Thanh~Phong~NGUYEN\inst{1,*}\orcidID{0009-0007-1189-220X} \and
+Huy~Nhat-LE\inst{1}\orcidID{0009-0004-7036-0578} \and
+Van~Huy~PHAM\inst{2}\orcidID{0000-0001-9907-4066}}
+\authorrunning{T. P. NGUYEN et al.}
+\institute{Faculty of Information Technology, Ton Duc Thang University,\\ Ho Chi Minh City, Vietnam
+\and
+University of Management and Technology Ho Chi Minh City,\\ Ho Chi Minh City, Vietnam\\
+$^{*}$Corresponding author: \email{242905001@student.tdtu.edu.vn}}
+
+\maketitle
+
+\begin{abstract}
+Concept bottleneck models let users correct predicted concepts, but a correction can turn a correct prediction wrong. We build on the energy-based concept bottleneck model (ECBM), which derives prediction, intervention and interpretation from one joint energy, and show that its official intervention departs from the posterior defined in the ECBM paper: the second round predicts the label from the concepts alone, discarding the image evidence, and leaves unverified concepts unchanged. We propose the gated additive ECBM (GA-ECBM), which replaces the neural concept--label energy with an additive table, making label and concept posteriors given any verified concepts exact and closed-form, and keeps the image evidence with a weight that decreases as concept groups are verified. Using the official ECBM code and setup on CUB-200-2011 and CelebA (three seeds), GA-ECBM raised the intervention AUC from 0.891 to 0.911 on CUB (95\% bootstrap interval of the gain: 0.017--0.023) and from 0.302 to 0.399 on CelebA (0.086--0.109). It turned 0.02\% instead of 1.74\% (CUB) and 0.19\% instead of 19.07\% (CelebA) of test images from correct to wrong, did not lower class accuracy without intervention, and replaced iterative inference (46--51\,ms per image on CUB) by a closed form (below 0.3\,ms). On CelebA it also corrected fewer wrong predictions (3.5\% vs.\ 14.3\%), and an ECBM keeping the image energies in its second round matched its intervention AUC with 40 times more harm. Ablations attribute the CUB gain to the gate and the CelebA gain to the additive energy; the added losses gave no measurable gain.
+
+\keywords{Concept bottleneck models \and Energy-based models \and Concept intervention \and Interpretable machine learning}
+\end{abstract}
+
+%======================================================================
+\section{Introduction}\label{sec:intro}
+%======================================================================
+Concept bottleneck models (CBMs) predict human-interpretable concepts and then the label from those concepts~\cite{koh2020cbm}, so that a user can inspect the predicted concepts and correct them at test time (\emph{concept intervention}). In a domain such as medical imaging, the expert who corrects a concept expects the correction to help; a correction that turns a correct prediction into a wrong one undermines trust in the model, as people rely less on an algorithm after seeing it err~\cite{dietvorst2015aversion}. Whether a correction helps depends on the procedure and the architecture~\cite{shin2023closer,zarlenga2023intcem}, and corrections can harm both at the end and along the way of an intervention~\cite{verghese2026harmful}. We therefore report \emph{harm} (correct to wrong) next to \emph{help} (wrong to correct) for every intervention.
+
+\subsubsection{Base work and why we chose it.}
+We build on the energy-based concept bottleneck model (ECBM) of Xu~\textit{et al.}~\cite{xu2024ecbm}, for four reasons. (i) ECBM treats intervention as inference in a single model: image--label, image--concept and concept--label energies form one joint energy, from which prediction, intervention and conditional interpretation all follow. (ii) With a common ResNet-101 backbone, it reported higher concept, overall concept and class accuracy than CBM~\cite{koh2020cbm}, ProbCBM~\cite{kim2023probcbm}, PCBM~\cite{yuksekgonul2023pcbm} and CEM~\cite{zarlenga2022cem} on CUB-200-2011 and CelebA (Table~\ref{tab:published}). (iii) Its code and configurations are public, so an improvement can be tested under identical conditions; our reproduction matches the published numbers (Sect.~\ref{sec:repro}). (iv) Its intervention has a measurable problem, which is the subject of this paper.
+
+\subsubsection{The problem.}
+After an intervention, the official implementation re-optimizes the label with the energy weights $(0,0,3)$, i.e., from the concept--label energy alone, although the intervention posterior defined in the ECBM paper (its Proposition~3.1) is computed from the joint energy, image terms included. The concept--label energy reads the relaxed concepts through a threshold, so the unverified concepts receive no gradient and keep their values. When concepts determine the label only in part, discarding the image evidence hurts: on CelebA, after verifying a single concept, 19.6\% of the test images turned from correct to wrong and the class accuracy fell from 0.353 to 0.233 (mean of three seeds). On CUB, verifying 10\% of the concept groups lowered the accuracy from 0.806 to 0.792.
+
+\subsubsection{Our approach and why.}
+The problem has two causes, and GA-ECBM addresses each with one design choice (Table~\ref{tab:rationale}). First, ECBM's concept--label energy is a neural network over the whole concept vector, so the exact posterior given verified concepts needs a sum over all states of the unverified concepts ($2^{112}$ on CUB) and ECBM falls back on gradient search. GA-ECBM makes this energy additive over concepts given the label, which makes the posterior exact and closed-form, locks the verified concepts and marginalizes the others. Second, the image carries information that the concepts lack, yet a full image weight can override the corrections. GA-ECBM keeps the image--label energy with a weight $w(k)$ between ECBM's two extremes, 0 (official) and 1 (keep the image), that decreases with the number $k$ of verified groups. A linear concept head with an image residual~\cite{yuksekgonul2023pcbm}, sampling over unverified concepts after an intervention~\cite{havasi2022leakage}, retaining image information~\cite{zarlenga2025mixcem}, intervention-aware training~\cite{zarlenga2023intcem} and monotonicity penalties~\cite{verghese2026harmful} have been proposed before (Sect.~\ref{sec:related}); we bring them into an ECBM energy, make the marginalization exact, and measure which part has an effect.
+
+\subsubsection{Contributions.}
+\begin{itemize}
+\item We analyze ECBM's intervention, show that the official procedure differs from the posterior defined in the ECBM paper in two ways (image evidence dropped, unverified concepts frozen) besides the iterative relaxed search with which the paper approximates inference, and measure the consequence: 1.74\% (CUB) and 19.07\% (CelebA) of the test images turned from correct to wrong.
+\item We propose GA-ECBM, an ECBM with an additive concept--label energy and a gated image term. Its label and concept posteriors are exact at a cost that grows with the \emph{sum}, not the \emph{product} of the numbers of concept states ($44{,}800$ instead of $200\cdot2^{112}$ terms on CUB), and its score splits exactly into an image term and one term per concept group, which explains how a correction changes a decision.
+\item We evaluate GA-ECBM against ECBM with the official ECBM code, configuration, data splits, seeds and intervention subsets. GA-ECBM raised the intervention AUC by 0.020 on CUB and 0.097 on CelebA, with harm near zero (0.02\% and 0.19\%), without lowering class accuracy before intervention. A control that keeps ECBM's image energies and three ablations show where the gain comes from, including the parts that did not help.
+\end{itemize}
+
+%======================================================================
+\section{Related Work}\label{sec:related}
+%======================================================================
+\subsubsection{Concept bottleneck models and interventions.}
+Koh~\textit{et al.}~\cite{koh2020cbm} formalized CBMs, which predict concepts $\hat c=g(x)$ and a label $\hat y=f(\hat c)$, and showed that test-time concept correction improves accuracy. Concept embedding models (CEM) recover the accuracy of models without a bottleneck~\cite{zarlenga2022cem}, probabilistic CBMs capture concept ambiguity~\cite{kim2023probcbm}, post-hoc CBMs build the bottleneck on a pretrained model~\cite{yuksekgonul2023pcbm}, and soft concepts can leak information~\cite{mahinpei2021promises} that harms interventions~\cite{havasi2022leakage}. Corrections can increase the error, depending on which concepts are corrected and how~\cite{shin2023closer}. Interactive CBMs~\cite{chauhan2023interactive} choose which concept to query, IntCEM~\cite{zarlenga2023intcem} is trained to be receptive to interventions, and concept realignment~\cite{singhi2024realign} and stochastic CBMs~\cite{vandenhirtz2024scbm} propagate a correction to correlated concepts.
+
+\subsubsection{Energy-based concept models.}
+Energy-based models predict by minimizing an energy that is low for compatible configurations~\cite{lecun2006tutorial}. ECBM~\cite{xu2024ecbm} uses image--label, image--concept and concept--label energies, each a neural network over learned embeddings. Inference minimizes their weighted sum by gradient-based optimization with the verified concepts fixed, and conditional probabilities follow from the Boltzmann distribution. GA-ECBM keeps the first two energies and changes the third so that these conditionals become exact.
+
+\subsubsection{Harmful interventions and residual control.}
+MixCEM~\cite{zarlenga2025mixcem} combines global and residual concept embeddings with uncertainty-dependent residual control and train-time interventions. Verghese~\textit{et al.}~\cite{verghese2026harmful} distinguish endpoint from partial intervention harm and penalize increases in task loss along intervention trajectories. These are the closest precedents for the image term and the training components of GA-ECBM, but neither provides an additive energy with closed-form inference. GA-ECBM scales a scalar image--label energy, not residual embeddings, and it propagates a correction through an exact label posterior instead of an auxiliary realignment or dependency module~\cite{singhi2024realign,vandenhirtz2024scbm}.
+
+\subsubsection{Additive models.}
+Generalized additive models~\cite{hastie1986gam} and their intelligible variants with pairwise interactions~\cite{lou2013ga2m} or neural shape functions~\cite{agarwal2021nam} predict a sum of per-feature terms, which makes each term readable. GA-ECBM applies the same restriction to the concept--label energy of an ECBM: the concept terms are additive given the label, while the image terms remain neural. Additivity makes the posterior given partially verified concepts exact.
+
+\subsubsection{Linear heads, residual paths and marginalization.}
+With binary concepts, the additive table~\eqref{eq:additive} is linear in the concepts for each label, $b_y+\sum_j\theta_j(y,1)\,c_j$, i.e., the linear label head of CBMs~\cite{koh2020cbm} and post-hoc CBMs~\cite{yuksekgonul2023pcbm}. With the image term, GA-ECBM resembles the hybrid \mbox{PCBM-h}~\cite{yuksekgonul2023pcbm}, which adds a linear residual predictor on the backbone embedding to a sparse linear head on concept scores, and CBMs with a side channel of latent concepts~\cite{havasi2022leakage}. Havasi~\textit{et al.}~\cite{havasi2022leakage} also condition an autoregressive concept predictor on the intervened concepts and estimate the label posterior by importance sampling over the others. GA-ECBM differs in three respects. (i) It marginalizes the unverified concepts exactly and in closed form~\eqref{eq:posterior} and updates them through the label~\eqref{eq:concept_post}; \mbox{PCBM-h} recomputes the label from unchanged scores of the unverified concepts, and sampling gives a Monte Carlo estimate. (ii) The image term has a weight that decreases with the number of verified groups, whereas the residual of \mbox{PCBM-h} keeps full weight. (iii) Both properties hold inside the ECBM energy and remove its iterative inference. The price is that concepts depend on each other only through the label. We therefore do not claim the additive head as new; the contribution is an exact, closed-form intervention posterior with a gated image term within ECBM.
+
+\subsubsection{Positioning.}
+Table~\ref{tab:properties} compares how the main concept models apply a correction. CBM, CEM and \mbox{PCBM-h} recompute the label in one pass but do not update the unverified concepts. Realignment and stochastic CBMs add a learned dependency model for that, and autoregressive CBMs sample the unverified concepts. ECBM's joint energy defines such an update, but the official code does not compute it. GA-ECBM computes it exactly, keeps a weighted image term, and needs no iterative optimization. Quantitative results of CBM, ProbCBM, PCBM and CEM on the same datasets, splits and backbone are those reported in~\cite{xu2024ecbm} (Table~\ref{tab:published}); the intervention comparison is made against ECBM under identical conditions.
+
+\begin{table}[t]
+\centering
+\caption{How concept models apply a correction of the verified concepts $c^*_S$. ``Unverified concepts'': whether a correction changes the predictions of the concepts that were not verified. $^{a}$\cite{yuksekgonul2023pcbm} edits concept weights globally; the row describes a per-image correction.}
+\label{tab:properties}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}L{18mm}L{31mm}L{17mm}L{18mm}L{15mm}L{12mm}@{}}
+\toprule
+Model & Correction applied & Image after correction & Unverified concepts & $p(y\mid x,c^*_S)$ & Cost \\
+\midrule
+CBM~\cite{koh2020cbm} & replace $\hat c_j$ by $c^*_j$, recompute $f(\hat c)$ & only via $\hat c$ & unchanged & -- & one pass \\
+CEM / IntCEM~\cite{zarlenga2022cem,zarlenga2023intcem} & set $p_j=c^*_j$, mix the two concept embeddings & in embeddings & unchanged & -- & one pass \\
+\mbox{PCBM-h}~\cite{yuksekgonul2023pcbm}$^{a}$ & replace $\hat c_j$ in a linear head & linear residual, full weight & unchanged & -- & one pass \\
+Autoregressive hard CBM~\cite{havasi2022leakage} & fix $c^*_S$, sample the other concepts, importance weights & only via sampled $c$ & sampled update & Monte Carlo estimate & $M$ samples \\
+Realignment, SCBM~\cite{singhi2024realign,vandenhirtz2024scbm} & replace, then update correlated concepts & as base model & learned update & -- & extra module \\
+ECBM, official code~\cite{xu2024ecbm} & verified logits $\pm5$, re-optimize with weights $(0,0,3)$ & dropped & unchanged (no gradient) & defined, not computed & $\sim$40 Adam steps \\
+GA-ECBM (ours) & fix $c^*_S$ in the additive posterior & weight $w(k)$ & exact update & exact, closed form & closed form \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Method}\label{sec:method}
+%======================================================================
+Let $c=(c_1,\dots,c_J)$ denote the concepts, where concept $j$ takes $K_j$ states ($K_j=2$ on CUB and CelebA). Concepts are verified in groups (28 groups of attributes on CUB, single concepts on CelebA); $S$ is the set of verified concepts, $c^*_S$ their true states and $k$ the number of verified groups.
+
+\subsection{ECBM and Where Its Intervention Goes Wrong}\label{sec:ecbm}
+A ResNet-101~\cite{he2016resnet} feature $h(x)$ feeds $\Eclass(x,y)$ and one energy $E_j(x,s)$ per concept state, and $\Eglob(c,y)$ is a multilayer perceptron over concatenated concept embeddings. The training loss is
+\begin{equation}
+\mathcal{L}_{\mathrm{ECBM}} = 3\,\mathcal{L}_{xy} + \mathcal{L}_{xc} + \mathcal{L}_{cy},
+\label{eq:ecbm_loss}
+\end{equation}
+where each term is a cross-entropy over negative energies and $\mathcal L_{xc}$ sums the concept losses. The concept--label term receives perturbed concepts: the official routine flips selected binary concepts in selected samples.
+
+\subsubsection{Prediction.} The official inference runs Adam on relaxed concept and label variables, minimizing the batch mean of the energies with the weights $(1,1,0.01)$ for image--label, image--concept and concept--label, and stops when the mean image--label energy no longer decreases (patience 10). This is an iterative relaxed decision rule, not exact discrete minimization; the relaxation and the gradient search are described in the ECBM paper itself, so we treat them as its approximation of inference, not as a departure of the code.
+
+\subsubsection{Intervention.} Fig.~\ref{fig:ecbm} shows the official second round: the logits of the verified concepts are set to $\pm5$, the label logits are reset, and the optimization is repeated with the weights $(0,0,3)$, so that the label is predicted from $\Eglob$ alone.\footnote{xmed-lab/ECBM, commit d38c43a: \texttt{GradientInference.py}, lines 113--115 (group intervention) and 134--136 (single concepts); the threshold at $0.5$ is in \texttt{networks/EBM.py}, line 169.} The ECBM paper defines the intervention posterior from the joint energy, image terms included (Proposition~3.1 of~\cite{xu2024ecbm}); with a neural $\Eglob$ it requires a sum over all states of the unverified concepts, and the code does not compute it. Because $\Eglob$ reads the relaxed concepts through a threshold at $0.5$ and the image--concept weight is zero, the unverified concepts receive no gradient in the second round and keep their first-round values. To separate the loss of the image evidence from the rest of the design, we also score \emph{ECBM (keep-image)}, the same model and procedure with second-round weights $(1,1,3)$. This variant is ours; it is not part of the ECBM paper or code.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, >=Stealth,
+  box/.style={draw, rounded corners=3pt, align=center, inner sep=3pt, minimum height=12mm, line width=0.6pt},
+  ecbm/.style={box, fill=blue!6, draw=blue!50!black},
+  bad/.style={box, fill=red!6, draw=red!60!black, minimum height=7mm, font=\scriptsize},
+  outp/.style={box, fill=black!3, draw=black!50},
+  arr/.style={->, line width=0.7pt, black!65},
+  user/.style={->, line width=0.7pt, dashed, orange!70!black}]
+\node[outp, text width=14mm] (x) at (0,0) {Image $x$\\ $\to h(x)$};
+\node[ecbm, text width=46mm] (r1) at (4.3,0) {\textbf{Round 1} (prediction)\\ Adam on relaxed $\hat c,\hat y$, weights\\ $1\cdot\Eclass + 1\cdot\textstyle\sum_j E_j + 0.01\cdot\Eglob$};
+\node[ecbm, text width=46mm] (r2) at (10.0,0) {\textbf{Round 2} (intervention)\\ verified logits set to $\pm5$, $\hat y$ reset, weights\\ $0\cdot\Eclass + 0\cdot\textstyle\sum_j E_j + 3\cdot\Eglob$};
+\node[outp, text width=20mm] (out) at (14.4,0) {Label from\\ $\Eglob$ only};
+\draw[arr] (x) -- (r1);
+\draw[arr] (r1) -- node[above, font=\scriptsize] {$\hat c^{(1)}$} (r2);
+\draw[arr] (r2) -- (out);
+\node[box, text width=30mm, minimum height=7mm, fill=orange!4, draw=orange!70!black] (u) at (10.0,2.0) {User verifies $c^*_S$};
+\draw[user] (u) -- (r2);
+\node[bad, text width=46mm] (b1) at (8.6,-1.75) {(1) image terms switched off};
+\node[bad, text width=58mm] (b2) at (9.2,-2.65) {(2) threshold at 0.5 inside $\Eglob$: unverified $\hat c_j$ get no gradient};
+\node[bad, text width=40mm] (b3) at (3.4,-1.75) {(3) iterative, relaxed search};
+\draw[red!60!black, line width=0.5pt] (b1.north) -- (b1.north |- r2.south);
+\draw[red!60!black, line width=0.5pt] (11.7,0 |- b2.north) -- (11.7,0 |- r2.south);
+\draw[red!60!black, line width=0.5pt] (b3.north) -- (b3.north |- r1.south);
+\end{tikzpicture}}
+\caption{Intervention in the official ECBM code (two rounds of gradient-based inference). Red: the two points where the code departs from the joint-energy posterior of the ECBM paper, (1) and (2), and the approximate inference that the paper itself describes, (3).}
+\label{fig:ecbm}
+\end{figure}
+
+\subsection{Design Rationale}\label{sec:rationale}
+Table~\ref{tab:rationale} links each cause of the problem to the design choice that addresses it and to the experiment that tests the choice. The image weight $w(k)$ lies between ECBM's two extremes: $w=0$ (official second round) discards the image, which hurts when the concepts determine the label only in part, as on CelebA with six concepts for 256 labels. With $w=1$, a full image term is kept, which can override many verified concepts, as our additive model without the gate shows on CUB (Sect.~\ref{sec:ablation}).
+
+\begin{table}[t]
+\centering
+\caption{Causes of harmful interventions in ECBM, the design choices of GA-ECBM, and the evidence in this paper (test sets, three seeds).}
+\label{tab:rationale}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}L{37mm}L{33mm}L{46mm}@{}}
+\toprule
+Cause in ECBM & Design in GA-ECBM & Evidence \\
+\midrule
+$\Eglob$ couples all concepts: the exact posterior needs $200\cdot2^{112}$ terms on CUB, so ECBM uses gradient search, which freezes the unverified concepts & additive $\Eglob$ (Eq.~\ref{eq:additive}): exact closed-form posterior, verified concepts locked, unverified concepts marginalized & harm 0.02\% / 0.19\% vs.\ 1.74\% / 19.07\% (Table~\ref{tab:main}); additive model alone vs.\ ECBM on CelebA: intervention AUC $+0.092$ (Table~\ref{tab:ablation}); time below 0.3\,ms vs.\ 46--51\,ms (Fig.~\ref{fig:speed}) \\
+\addlinespace
+The second round drops the image (weight 0), although the concepts explain the label only in part & keep $\Eclass$ with weight $w(k)>0$ & CelebA: after one verified concept ECBM's accuracy falls from 0.353 to 0.233, GA-ECBM's rises to 0.379 (Fig.~\ref{fig:curves}) \\
+\addlinespace
+A full image weight (1) can override many verified concepts & $w(k)$ decreases with $k$ (Eq.~\ref{eq:gate}) & CUB: removing the gate lowers the intervention AUC by 0.026, in 3/3 seeds (Table~\ref{tab:ablation}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{GA-ECBM: Additive Energy and Exact Posterior}\label{sec:model}
+GA-ECBM keeps $\Eclass$ and $E_j$ and replaces the concept--label network by an additive table (Fig.~\ref{fig:overview}),
+\begin{equation}
+\Eglob(c,y) = -\Big(b_y + \sum_{j=1}^{J}\theta_j(y,c_j)\Big),
+\label{eq:additive}
+\end{equation}
+where $\theta_j(y,s)$ is a learnable score of state $s$ for label $y$ (for binary concepts we fix $\theta_j(y,0)=0$). With $k$ verified groups the joint energy is $E_k=w(k)\,\Eclass(x,y) + \sum_j E_j(x,c_j) + \Eglob(c,y)$, i.e., GA-ECBM uses the weights $(w(k),1,1)$, with the gate
+\begin{equation}
+w(k) = \exp\Big(-\sum_{i=1}^{k}\softplus(a_i)\Big),\qquad w(0)=1,
+\label{eq:gate}
+\end{equation}
+which decreases in $k$ by construction and depends only on how many groups are verified, not on which. Because~\eqref{eq:additive} is additive, the concepts factorize given $x$ and $y$ at fixed $k$. Writing $p_k(c,y\mid x)\propto\exp[-E_k(x,c,y)]$, the label posterior is exact:
+\begin{equation}
+\begin{split}
+\log p_k(y\mid x,c^*_S) = \mathrm{const} &- w(k)\,\Eclass(x,y) + b_y\\
+&+\textstyle\sum_{j\in S}\big[-E_j(x,c^*_j)+\theta_j(y,c^*_j)\big]\\
+&+\textstyle\sum_{j\notin S}\lse_{s}\big[-E_j(x,s)+\theta_j(y,s)\big],
+\end{split}
+\label{eq:posterior}
+\end{equation}
+and an unverified concept $j\notin S$ has the posterior
+\begin{equation}
+\begin{split}
+p_k(c_j{=}s\mid x,c^*_S) &= \textstyle\sum_y p_k(y\mid x,c^*_S)\,\pi_j(s\mid x,y),\\
+\pi_j(s\mid x,y) &= \operatorname{softmax}_s\big[-E_j(x,s)+\theta_j(y,s)\big].
+\end{split}
+\label{eq:concept_post}
+\end{equation}
+These are exact conditionals of $p_k$ for each $k$. Since $k$ also changes the image weight, interventions with different $k$ do not condition a single joint distribution.
+
+Equation~\eqref{eq:posterior} needs $|\mathcal Y|\sum_j K_j$ concept--label terms instead of the $|\mathcal Y|\prod_j K_j$ of exhaustive enumeration: $200\cdot224=44{,}800$ instead of $200\cdot2^{112}$ on CUB (the shared backbone and image energies are not counted). Unverified concepts are marginalized rather than fixed to point estimates, and a correction reaches them through the updated label posterior in~\eqref{eq:concept_post}.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize, >=Stealth,
+  box/.style={draw, rounded corners=3pt, align=center, inner sep=3pt, minimum height=12mm, text width=33mm,
+              line width=0.6pt, execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+  ecbm/.style={box, fill=blue!6, draw=blue!50!black},
+  new/.style={box, fill=orange!12, draw=orange!70!black},
+  outp/.style={box, fill=green!8, draw=green!45!black},
+  plain/.style={box, fill=black!3, draw=black!50},
+  arr/.style={->, line width=0.7pt, black!65},
+  user/.style={->, line width=0.7pt, dashed, orange!70!black},
+  head/.style={font=\scriptsize\itshape, text=black!55}]
+\node[plain, text width=11mm] (x)  at (0,0)    {Image\\ $x$};
+\node[ecbm, text width=17mm]  (bb) at (2.35,0) {ResNet-101\\ backbone};
+\node[ecbm] (ec) at (6.0,1.1)  {Image--label energy\\ $\Eclass(x,y)$};
+\node[ecbm] (ej) at (6.0,-1.1) {Image--concept energies\\ $E_j(x,s)$};
+\node[new]  (gt) at (10.1,1.1)  {Gated image term\\ $-w(k)\,\Eclass(x,y)$};
+\node[new]  (tb) at (10.1,-1.1) {Additive concept table\\ $b_y+\sum_j\theta_j(y,c_j)$};
+\node[circle, draw=orange!70!black, fill=orange!12, line width=0.6pt, inner sep=1.5pt, font=\small] (sum) at (12.75,0) {$+$};
+\node[outp] (py) at (15.35,1.1)  {Exact label posterior\\ $p_k(y\mid x,c^*_S)$};
+\node[outp] (pc) at (15.35,-1.1) {Exact concept posterior\\ $p_k(c_j\mid x,c^*_S)$};
+\node[head] at (2.35,2.15)  {backbone};
+\node[head] at (6.0,2.15)   {energies of ECBM};
+\node[head] at (10.1,2.15)  {GA-ECBM (ours)};
+\node[head] at (15.35,2.15) {closed form, no optimization};
+\draw[arr] (x) -- (bb);
+\draw[arr] (bb.east) -- ++(0.4,0) |- (ec.west);
+\draw[arr] (bb.east) -- ++(0.4,0) |- (ej.west);
+\draw[arr] (ec) -- (gt);
+\draw[arr] (ej) -- (tb);
+\draw[arr] (gt.east) -| (sum.north);
+\draw[arr] (tb.east) -| (sum.south);
+\draw[arr] (sum.east) -- ++(0.35,0) |- (py.west);
+\draw[arr] (sum.east) -- ++(0.35,0) |- (pc.west);
+\node[box, text width=56mm, minimum height=8mm, fill=orange!4, draw=orange!70!black] (u) at (10.1,-2.85)
+  {User verifies $k$ concept groups $\to c^*_S$};
+\draw[user] (pc.south) |- node[pos=0.25, right, font=\scriptsize, text=black!60] {inspect} (u.east);
+\draw[user] (u.north) -- node[right, font=\scriptsize, text=black!60] {fix $c^*_S$, set $w(k)$} (tb.south);
+\end{tikzpicture}}
+\caption{GA-ECBM inference and intervention. The image energies come from ECBM (blue). GA-ECBM adds a gated image term and an additive concept table (orange); verified concepts are fixed to their true values $c^*_S$, the image weight becomes $w(k)$, and unverified concepts are summed out, which gives exact label and concept posteriors (green) without iterative optimization. Dashed: the user's intervention loop.}
+\label{fig:overview}
+\end{figure}
+
+\subsubsection{Explanations.} Every term of~\eqref{eq:posterior} is a function of one label. The log-odds of two labels $a$ and $b$ therefore splits exactly into an image term $-w(k)[\Eclass(x,a)-\Eclass(x,b)]$, a bias term $b_a-b_b$ and one term per concept group, the difference of its summands in~\eqref{eq:posterior}. A verified binary concept that is present contributes $\theta_j(a,1)-\theta_j(b,1)$. Section~\ref{sec:qualitative} uses this split to explain single decisions before and after an intervention.
+
+\subsection{Training Objective}\label{sec:training}
+GA-ECBM is trained with
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\mathrm{ECBM}} + \mathcal{L}_{\mathrm{post}} + \mathcal{L}_{\mathrm{int}} + \mathcal{L}_{\mathrm{mono}},
+\label{eq:ga_loss}
+\end{equation}
+where $\mathcal L_{\mathrm{ECBM}}$ uses the additive global energy and $\mathcal L_{\mathrm{post}}=-\log p_0(y\mid x)-J^{-1}\sum_j\log p_0(c_j\mid x)$ is a label posterior NLL plus a mean concept posterior NLL. For the intervention loss we draw $r\sim\mathcal U(0,1)$ per sample and verify each group independently with probability $r$. A flag $d\sim\operatorname{Bernoulli}(0.5)$ removes the direct image--label term, whose weight becomes $(1-d)\,w(k)$. $\mathcal L_{\mathrm{int}}=\ell(S,d)$ is the label NLL under this partially verified energy. With a random unverified group $g'$,
+\begin{equation}
+\mathcal L_{\mathrm{mono}}=\big[\ell(S\cup\{g'\},d)-\ell(S,d)\big]_+,
+\label{eq:mono_loss}
+\end{equation}
+with $[u]_+=\max(0,u)$ and the same $d$ in both terms. This follows the monotonic partial-intervention principle of~\cite{verghese2026harmful} but backpropagates through the energies and the additive posterior. The penalty is soft and does not guarantee monotone accuracy on unseen cases. All terms have unit weight, and the three added terms use the concepts as annotated, not the perturbed ones. The gate starts with equal steps chosen by one rule on both datasets, an image weight of about 0.3 with every group verified: $a_i=-3.1$ on CUB ($w(28)\approx0.29$) and $a_i=-1.4$ on CelebA ($w(6)\approx0.27$). The rule was fixed before the runs, no other initial value was trained, and the gate is trained at the common learning rate. The ablations (Sect.~\ref{sec:ablation}) found no measurable gain from the three added terms; we report them because all GA-ECBM runs were trained with them.
+
+%======================================================================
+\section{Experimental Setup}\label{sec:setup}
+%======================================================================
+\subsection{Datasets and Training}
+\textbf{CUB-200-2011}~\cite{wah2011cub} contains 11{,}788 images of 200 bird species. We use the processed split of~\cite{koh2020cbm} distributed with the official ECBM code, with 112 binary attributes in 28 groups annotated at the species level. \textbf{CelebA}~\cite{liu2015celeba} is used exactly as in the official ECBM code: the six attributes closest to balance on the full dataset (Attractive, High Cheekbones, Male, Mouth Slightly Open, Smiling, Wearing Lipstick) are the concepts, two further attributes (Heavy Makeup, Wavy Hair) are hidden, and the label is the combination of all eight (256 classes). The official code draws a random twelfth of the images (16{,}883) with a fixed seed and splits them at random into 11{,}818 / 1{,}689 / 3{,}376 images for training, validation and test; images are resized and center-cropped to $64\times64$. Concept intervention on CelebA verifies single concepts. Table~\ref{tab:setup} lists the settings.
+
+\begin{table}[t]
+\centering
+\caption{Datasets and training settings, identical for ECBM and GA-ECBM and taken from the official ECBM configuration files. Energy weights are in the order image--label : image--concept : concept--label.}
+\label{tab:setup}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\fitwidth{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & CUB-200-2011 & CelebA \\
+\midrule
+Labels & 200 bird species & 256 attribute combinations \\
+Concepts & 112 binary (28 groups) & 6 binary (+2 hidden) \\
+Train / val / test & 4{,}796 / 1{,}198 / 5{,}794 & 11{,}818 / 1{,}689 / 3{,}376 \\
+Input & $299\times299$ & $64\times64$ \\
+Backbone & \multicolumn{2}{l}{ResNet-101 (ImageNet), fine-tuned end to end; hidden size 512} \\
+Optimizer & \multicolumn{2}{l}{SGD, lr 0.01, momentum 0.9, weight decay $4\times10^{-5}$, batch 64} \\
+Epochs, checkpoint & \multicolumn{2}{l}{300, last epoch (as the official test call), FP32} \\
+Energy weights & \multicolumn{2}{l}{loss $3{:}1{:}1$; inference: ECBM $1{:}1{:}0.01$, GA-ECBM $w(k){:}1{:}1$} \\
+Seeds & \multicolumn{2}{l}{42, 123, 2026} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+All runs use the official repository (xmed-lab/ECBM, commit d38c43a, PyTorch Lightning 1.6.4) with an overlay that loads the GA-ECBM module, on NVIDIA RTX 3090 GPUs rented from Vast.ai. Two changes to the official code do not change any result: the label loss is computed with the label as an index instead of a Python loop over the class list (the loss and its gradient are bit-identical in a test), and the strict deterministic mode that the official CelebA configuration enables is set to warn-only, because the backward pass of ResNet-101's adaptive average pooling has no deterministic CUDA kernel. The official perturbation routine writes the perturbed concepts back into the batch on CUB, so $\mathcal L_{xc}$ of the official ECBM learns from perturbed concepts; on CelebA it does not. Because GA-ECBM's added terms use the annotated concepts, we also train an ECBM that keeps the annotated concepts for $\mathcal L_{xc}$ on CUB (ECBM clean targets, one seed).
+
+\subsection{Evaluation Protocol}
+\subsubsection{Metrics.} Without intervention we report class accuracy, concept accuracy and overall concept accuracy (all concepts correct)~\cite{xu2024ecbm}, and class and concept macro F1. On CUB, we verify 0\%, 10\%, \dots, 100\% of the 28 groups, the levels of~\cite{xu2024ecbm}, with five random subsets (fixed seed) at each intermediate level, 47 configurations in all; the official script verifies the first groups in a fixed order instead, so that its curve depends on the order of the groups. On CelebA all 64 subsets of the six concepts are scored. Both models are scored on the same images and the same subsets, and verified concepts take their annotated values. The intervention AUC is the normalized area under the class-accuracy curve over the verified fraction. \emph{Help} and \emph{harm} are the shares of \emph{all} $N$ test images whose prediction changes from wrong to correct and from correct to wrong relative to no intervention, e.g., $\mathrm{harm}(S)=N^{-1}\sum_i\mathbf{1}[\hat y_i(\emptyset)=y_i\neq\hat y_i(S)]$, averaged over the subsets and the verified levels above zero. GA-ECBM predicts with the label posterior~\eqref{eq:posterior}.
+
+\subsubsection{Models and ablations.} The main comparison is GA-ECBM against ECBM (official). ECBM (keep-image) tests whether keeping the image energies explains the difference. The ablations change one part each: \emph{GA-ECBM, $w\equiv1$} trains with all losses but without the gate; \emph{additive only} trains the additive energy with $\mathcal L_{\mathrm{ECBM}}$ alone, without the gate and the added losses, and is scored with the exact posterior; \emph{ECBM clean targets} is described above. The gate is assessed by GA-ECBM against $w\equiv1$, the additive energy with exact inference by additive only against ECBM, and the added losses by $w\equiv1$ against additive only. Ablations use three seeds on both datasets; ECBM clean targets uses seed 42 on CUB.
+
+\subsubsection{Decision criteria and use of the test sets.} Before the runs we fixed the criteria in a dated planning document (not a public registry): GA-ECBM is better than ECBM if its intervention AUC is at least $0.02$ higher while its class, concept and overall concept accuracy are at most 0.5, 0.2 and 1 point lower; an ablated part helps if removing it lowers the intervention AUC by at least $0.02$. All development decisions used the validation sets. The test sets were scored once, after all models had been trained, with the same scoring code and without changing checkpoints, procedures or criteria afterwards. Before this protocol was set, an earlier run on CUB of ECBM and of GA-ECBM with the same model and losses (100 epochs, FP16) had been scored on the CUB test split; the model and losses were not changed afterwards (a unit test checks that the CUB model and losses are identical), and those numbers are not reported here. We report means and standard deviations over the three seeds, the number of seeds in which a difference holds, and a paired bootstrap over test images ($10^4$ resamples; the three seeds of an image are kept together, so the interval reflects the sampling of test images, not training variance).
+
+%======================================================================
+\section{Results}\label{sec:results}
+%======================================================================
+\subsection{Reproduction and Comparison with Other Concept Models}\label{sec:repro}
+Table~\ref{tab:published} lists the accuracy without intervention. Our ECBM runs reproduce the published values: on CUB, concept accuracy is identical (0.973), overall concept accuracy is 0.3 points and class accuracy 0.6 points lower, within about one published standard deviation; on CelebA, all three values are slightly higher. No setting was tuned to close a gap. GA-ECBM has the highest concept and overall concept accuracy on CUB and the highest overall concept and class accuracy on CelebA; its CUB class accuracy (0.811) equals the published ECBM value within its standard deviation. Like ECBM, GA-ECBM is above CBM, ProbCBM, PCBM and CEM in every column where they report a value; this margin comes mainly from the ECBM energies, not from our change (e.g., overall concept accuracy on CUB: ECBM 0.713, CEM 0.396). These rows come from different runs (five seeds in~\cite{xu2024ecbm}, three here), so small differences should not be over-read.
+
+\begin{table}[t]
+\centering
+\caption{Accuracy without intervention on the test sets. Rows marked $\dagger$ are reported in the ECBM paper~\cite{xu2024ecbm} (same datasets and splits, ResNet-101 for all methods, five seeds; $^*$ProbCBM values on CUB taken there from~\cite{kim2023probcbm}); the last two rows are our runs (three seeds). Bold: best value in a column.}
+\label{tab:published}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{CUB-200-2011} & \multicolumn{3}{c}{CelebA} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Model & Concept & Overall & Class & Concept & Overall & Class \\
+\midrule
+CBM$^\dagger$~\cite{koh2020cbm} & 0.964\pmsd{0.002} & 0.364\pmsd{0.070} & 0.759\pmsd{0.007} & 0.837\pmsd{0.009} & 0.381\pmsd{0.006} & 0.246\pmsd{0.005} \\
+ProbCBM$^{\dagger *}$~\cite{kim2023probcbm} & 0.946\pmsd{0.001} & 0.360\pmsd{0.002} & 0.718\pmsd{0.005} & 0.867\pmsd{0.007} & 0.473\pmsd{0.001} & 0.299\pmsd{0.001} \\
+PCBM$^\dagger$~\cite{yuksekgonul2023pcbm} & -- & -- & 0.635\pmsd{0.002} & -- & -- & 0.150\pmsd{0.010} \\
+CEM$^\dagger$~\cite{zarlenga2022cem} & 0.965\pmsd{0.002} & 0.396\pmsd{0.052} & 0.796\pmsd{0.004} & 0.867\pmsd{0.001} & 0.457\pmsd{0.005} & 0.330\pmsd{0.003} \\
+ECBM$^\dagger$~\cite{xu2024ecbm} & 0.973\pmsd{0.001} & 0.713\pmsd{0.009} & \textbf{0.812}\pmsd{0.006} & 0.876\pmsd{0.000} & 0.478\pmsd{0.000} & 0.343\pmsd{0.000} \\
+\midrule
+ECBM (our reproduction) & 0.973\pmsd{0.000} & 0.710\pmsd{0.002} & 0.806\pmsd{0.002} & \textbf{0.883}\pmsd{0.002} & 0.489\pmsd{0.008} & 0.353\pmsd{0.006} \\
+GA-ECBM (ours) & \textbf{0.974}\pmsd{0.001} & \textbf{0.752}\pmsd{0.003} & 0.811\pmsd{0.005} & 0.882\pmsd{0.003} & \textbf{0.494}\pmsd{0.006} & \textbf{0.371}\pmsd{0.006} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Main Comparison}\label{sec:main}
+Table~\ref{tab:main} and Figs.~\ref{fig:curves}--\ref{fig:harmhelp} compare GA-ECBM with ECBM on the test sets. The pre-specified criterion is met on both datasets. On CUB, GA-ECBM raised the intervention AUC from 0.891 to 0.911 ($+0.020$; 95\% interval 0.017 to 0.023), higher in all three seeds ($+0.016$, $+0.028$, $+0.018$), while class, concept and overall concept accuracy rose by 0.6, 0.1 and 4.2 points. The gain meets the threshold of 0.02 on the mean but only one seed exceeds it alone. On CelebA, the intervention AUC rose from 0.302 to 0.399 ($+0.097$; 0.086 to 0.109; per seed $+0.038$, $+0.089$, $+0.164$); class accuracy rose by 1.9 points and concept accuracy fell by 0.1 point, within the allowed 0.2.
+
+The gain comes from removing harm, not from more help. On CUB, GA-ECBM turned 0.02\% of the test images from correct to wrong instead of 1.74\% (difference $-1.73$ points; $-1.90$ to $-1.56$), whereas help was nearly the same (10.96\% vs.\ 11.21\%; difference $-0.26$, $-0.64$ to $0.12$). ECBM's accuracy first dropped when 10\% of the groups were verified (0.806 to 0.792); GA-ECBM's rose at every level (Fig.~\ref{fig:curves}). On CelebA, ECBM's harm stayed near 19\% at every level, while GA-ECBM's stayed below 0.3\% (Fig.~\ref{fig:harmhelp}). GA-ECBM also helped less on CelebA (3.49\% vs.\ 14.29\%), and with all six concepts verified it reached 0.438 against 0.388 for ECBM (official) and 0.502 for ECBM (keep-image).
+
+\begin{table}[t]
+\centering
+\caption{Test results, mean $\pm$ s.d.\ over three seeds. (a) Without intervention. (b) Under intervention: Int.\ AUC, normalized area under the class-accuracy curve; Harm / Help, \% of test images turned from correct to wrong / wrong to correct, averaged over the intervention subsets and levels; All verified, class accuracy with every concept group verified. $\Delta$: GA-ECBM minus ECBM (official), with the paired bootstrap 95\% interval. ECBM (keep-image) is our control, not part of ECBM. Bold: better of ECBM (official) and GA-ECBM.}
+\label{tab:main}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\textit{(a) Without intervention} \\[2pt]
+\fitwidth{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Data & Model & Class & Class F1 & Concept & Concept F1 & Overall \\
+\midrule
+\multirow{2}{*}{CUB} & ECBM (official) & 0.806\pmsd{0.002} & 0.806\pmsd{0.002} & 0.973\pmsd{0.000} & 0.950\pmsd{0.000} & 0.710\pmsd{0.002} \\
+ & GA-ECBM & \textbf{0.811}\pmsd{0.005} & \textbf{0.811}\pmsd{0.006} & \textbf{0.974}\pmsd{0.001} & \textbf{0.952}\pmsd{0.002} & \textbf{0.752}\pmsd{0.003} \\
+\midrule
+\multirow{2}{*}{CelebA} & ECBM (official) & 0.353\pmsd{0.006} & 0.103\pmsd{0.000} & \textbf{0.883}\pmsd{0.002} & \textbf{0.883}\pmsd{0.002} & 0.489\pmsd{0.008} \\
+ & GA-ECBM & \textbf{0.371}\pmsd{0.006} & 0.103\pmsd{0.007} & 0.882\pmsd{0.003} & 0.881\pmsd{0.002} & \textbf{0.494}\pmsd{0.006} \\
+\bottomrule
+\end{tabular}}
+
+\vspace{6pt}
+\textit{(b) Under intervention} \\[2pt]
+\fitwidth{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Data & Model & Int.\ AUC & Harm (\%) & Help (\%) & All verified \\
+\midrule
+\multirow{4}{*}{CUB} & ECBM (official) & 0.891\pmsd{0.008} & 1.744\pmsd{0.594} & \textbf{11.210}\pmsd{0.385} & 0.993\pmsd{0.008} \\
+ & GA-ECBM & \textbf{0.911}\pmsd{0.002} & \textbf{0.016}\pmsd{0.004} & 10.955\pmsd{0.415} & \textbf{0.999}\pmsd{0.000} \\
+ & $\Delta$ (95\% CI) & $+0.020$ {\scriptsize[0.017, 0.023]} & $-1.73$ {\scriptsize[$-$1.90, $-$1.56]} & $-0.26$ {\scriptsize[$-$0.64, 0.12]} & \\
+ & \textit{ECBM (keep-image)} & \textit{0.893}\pmsd{0.004} & \textit{1.233}\pmsd{0.236} & \textit{10.898}\pmsd{0.307} & \textit{0.994}\pmsd{0.005} \\
+\midrule
+\multirow{4}{*}{CelebA} & ECBM (official) & 0.302\pmsd{0.066} & 19.072\pmsd{4.580} & \textbf{14.288}\pmsd{2.537} & 0.388\pmsd{0.098} \\
+ & GA-ECBM & \textbf{0.399}\pmsd{0.004} & \textbf{0.187}\pmsd{0.083} & 3.490\pmsd{0.386} & \textbf{0.438}\pmsd{0.001} \\
+ & $\Delta$ (95\% CI) & $+0.097$ {\scriptsize[0.086, 0.109]} & $-18.89$ {\scriptsize[$-$19.75, $-$18.03]} & $-10.80$ {\scriptsize[$-$11.43, $-$10.17]} & \\
+ & \textit{ECBM (keep-image)} & \textit{0.403}\pmsd{0.054} & \textit{7.483}\pmsd{3.866} & \textit{13.732}\pmsd{1.706} & \textit{0.502}\pmsd{0.078} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/curves.pdf}
+\caption{Class accuracy against the verified fraction on the test sets (mean over three seeds, band: $\pm$ s.d.). ECBM's accuracy first drops after the first corrections (CUB at 10\%, CelebA after one concept); GA-ECBM's rises at every level.}
+\label{fig:curves}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/harm_help.pdf}
+\caption{Harm (top) and help (bottom) at each verified level on the test sets (mean over three seeds, band: $\pm$ s.d.). GA-ECBM's harm stays below 0.04\% on CUB and 0.3\% on CelebA. On CelebA it also helps less than either ECBM procedure.}
+\label{fig:harmhelp}
+\end{figure}
+
+\subsection{Is It Only the Image Evidence?}\label{sec:keepimage}
+ECBM (keep-image) restores the image energies in ECBM's second round. On CUB it barely changed ECBM's result (intervention AUC 0.893 vs.\ 0.891, harm 1.23\% vs.\ 1.74\%), and GA-ECBM remained better by 0.018 (0.016 to 0.021), in all three seeds but below the threshold of 0.02, with 1.22 points less harm. On CelebA, keeping the image explained the AUC gap: ECBM (keep-image) reached 0.403 against 0.399 for GA-ECBM (difference $-0.004$; $-0.013$ to $0.006$; GA-ECBM lower in two of three seeds), with a larger spread over seeds (s.d.\ 0.054 vs.\ 0.004). It still turned 7.48\% of the test images from correct to wrong, 40 times more than GA-ECBM (difference 7.30 points; 6.81 to 7.79), and it overtook GA-ECBM once four or more of the six concepts were verified (Fig.~\ref{fig:curves}). Because ECBM (keep-image) keeps the image--concept energy active in the second round, the verified concepts can drift from their annotated values: with every concept verified, its concept accuracy was 0.995 (CelebA) and 0.998 (CUB) rather than 1. GA-ECBM fixes the verified concepts by construction. Keeping the image is necessary but not sufficient: it closes the AUC gap on CelebA but not the harm gap on either dataset. Against this control, GA-ECBM therefore does not meet the AUC criterion on either dataset ($+0.018$ and $-0.004$); its advantage is lower harm and a smaller spread over seeds.
+
+\subsection{Ablations}\label{sec:ablation}
+Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} show which part of GA-ECBM produces the gain. On CUB, only the gate passed the threshold ($+0.026$, above 0.02 in all three seeds). The additive energy with exact inference alone, without gate and added losses, was 0.014 below ECBM: it removed the harm (0.004\%) and raised overall concept accuracy from 0.710 to 0.756, but with a full image weight it reacted too weakly to corrections (help 7.41\% vs.\ 11.21\%; accuracy 0.957 vs.\ 0.993 with every group verified). The gate restores that reaction; scoring GA-ECBM with $w\equiv1$ gives 0.885 instead of 0.911. On CelebA, the additive energy with exact inference carried the gain ($+0.092$, above 0.02 in all three seeds), and the gate added $+0.003$. The added training losses passed on neither dataset ($+0.009$ and $+0.002$). ECBM clean targets (seed 42) changed ECBM's intervention AUC by $+0.001$ and lowered overall concept accuracy by 1.9 points; against it, GA-ECBM's gain on seed 42 was 0.014, below the threshold, so part of the CUB gain over the official ECBM may come from the official perturbation of the concept targets (one seed; not conclusive).
+
+\begin{table}[t]
+\centering
+\caption{Ablations on the test sets: difference in intervention AUC between the two models compared (mean $\pm$ s.d.\ over three seeds; ECBM clean targets: seed 42 only). Pass: the pre-specified threshold of 0.02 is reached.}
+\label{tab:ablation}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Part tested & Comparison & CUB $\Delta$ & Pass & CelebA $\Delta$ & Pass \\
+\midrule
+Gate & GA-ECBM vs.\ $w\equiv1$ & $+0.026$\pmsd{0.004} & yes & $+0.003$\pmsd{0.004} & no \\
+Additive + exact inference & additive only vs.\ ECBM & $-0.014$\pmsd{0.008} & no & $+0.092$\pmsd{0.057} & yes \\
+Added losses & $w\equiv1$ vs.\ additive only & $+0.009$\pmsd{0.002} & no & $+0.002$\pmsd{0.011} & no \\
+Clean concept targets & ECBM clean vs.\ ECBM & $+0.001$ & no & -- & -- \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/ablation.pdf}
+\caption{Ablations on the test sets: difference in intervention AUC (bars: mean, whiskers: $\pm$ s.d., dots: seeds; dashed: pre-specified threshold 0.02). The gate carries the gain on CUB, the additive energy with exact inference the gain on CelebA.}
+\label{fig:ablation}
+\end{figure}
+
+\subsection{Qualitative Analysis}\label{sec:qualitative}
+Figure~\ref{fig:cases} shows how single CUB test images are predicted and explained, and Table~\ref{tab:celeba_cases} gives two CelebA cases as text (we do not reprint the face images). The cases come from the per-image predictions of seed 42, with the same intervention subsets for both models, and were analysed after the test scoring from the saved outputs. On CUB, among the 5{,}794 test images, 141 had at least one subset in which ECBM turned from correct to wrong after verifying groups it had already predicted correctly while GA-ECBM stayed correct (kind A); 1{,}111 had a subset in which GA-ECBM turned from wrong to correct after corrections of groups it had predicted wrongly (B); 13 had a subset in which GA-ECBM turned from correct to wrong (C); and 6 stayed wrong under GA-ECBM even with all 28 groups verified (D). Within each kind, cases are ranked by a fixed rule (fewest verified groups first, then the largest effect on the probability of the true label), and the first case is shown. For each case, the figure lists the prediction without intervention, the labels after the verification and the exact split of GA-ECBM's log-odds between the true label and its main rival (Sect.~\ref{sec:model}). The sentence under each case is generated from the same numbers by a fixed template, so every statement in it can be traced back to~\eqref{eq:posterior}.
+
+In case A, ECBM's first round predicts the right species from the image although only 89 of its 112 predicted concepts are right; its predicted concepts differ from the class attributes of Green-tailed Towhee in only 4 of the 112 positions. The three verified groups were already right, so they add no information, yet the second round, which reads only the concepts, switches to Green-tailed Towhee. GA-ECBM predicts all 112 concepts correctly and stays with Bay-breasted Warbler. Its image term drops from 9.26 to 7.83 under $w(3)$ and still dominates. In case B, GA-ECBM's first choice between two similar gulls is uncertain (0.81 against 0.19); the verified upper-tail colour and back pattern contribute $+3.31$ and $+1.35$ for California Gull and reverse the decision, while ECBM stays wrong. Cases C and D are failures. In C the decision is uncertain from the start (0.36, 0.27 and 0.23 for three gulls); the terms other than the image change by only 0.02 in total, but the smaller image weight lowers the image term from 2.00 to 1.69, enough to move the total log-odds from $+0.27$ to $-0.02$. In D the image strongly favours Forster's Tern ($-13.80$); after all 28 groups are verified the gate reduces this term to $-3.91$ and the verified wing colour adds $+3.83$ for Common Tern, but the image term still decides. Case D is the price of keeping the image after full verification, which ECBM (official) does not pay.
+
+The CelebA cases in Table~\ref{tab:celeba_cases} show the same two mechanisms with six concepts. In case A, verifying \emph{Attractive} $=0$, which both models had right, makes ECBM switch to a label that differs from the truth in \emph{Mouth Slightly Open} and the hidden \emph{Wavy Hair}: its first round had predicted \emph{Mouth Slightly Open} wrongly, and the second round follows that frozen concept once the image is dropped. In case B, GA-ECBM first prefers a label that differs from the truth only in \emph{Attractive}, because the unverified \emph{Attractive} term favours that label by 4.54; verifying \emph{Attractive} $=0$ removes the term, and the label bias and the \emph{Male} term decide for the true label.
+
+\begin{figure}[tp]
+\centering
+\includegraphics[width=\textwidth]{figures/cases.pdf}
+\caption{Inference and explanation of CUB test images (seed 42; the first case of each kind under the fixed selection rule). Text: prediction without intervention (GA-ECBM's three most probable species with probabilities, ECBM's species, and how many of the 112 concepts each model predicts correctly) and after verifying the listed groups; ticks and crosses mark right and wrong labels. Bars: exact split of GA-ECBM's log-odds of the true species against the rival named above the bars, without intervention (light) and after verification (dark); verified groups are ticked and show their verified value; ``total'' is the log-odds itself. The sentence under each case is generated from the same numbers by a fixed template.}
+\label{fig:cases}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{CelebA test cases (seed 42, one concept verified, selected by the same rule as in Fig.~\ref{fig:cases}). A predicted label is described by the attributes in which it differs from the true label. GA-ECBM terms are contributions to the log-odds of the true label against the rival label.}
+\label{tab:celeba_cases}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}L{19mm}L{18mm}L{22mm}L{22mm}L{32mm}@{}}
+\toprule
+Case, true label & Verified & ECBM (official) & GA-ECBM & GA-ECBM explanation \\
+\midrule
+(A) image 1471; none of the 8 attributes & \emph{Attractive} $=0$ (right in both models) & right $\to$ wrong (differs in \emph{Mouth Slightly Open}, \emph{Wavy Hair}) & right $\to$ right ($p$ 1.00 $\to$ 1.00) & image term $+10.37\to+9.83$; every concept term at most 0.01 in absolute value \\
+\addlinespace
+(B) image 2653; \emph{Male} only & \emph{Attractive} $=0$ (wrong in GA-ECBM) & right $\to$ right & wrong (differs in \emph{Attractive}; $p$ 0.93) $\to$ right ($p$ 0.88) & \emph{Attractive} term $-4.54\to0$ once verified; \emph{Male} $+0.97$, label bias $+2.12$, image term $-1.17\to-1.11$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Inference Cost and Learned Gate}\label{sec:cost}
+Fig.~\ref{fig:speed} reports the time per image of an intervention on one RTX 3090 (256 validation images in a batch, backbone timed separately). ECBM's official inference took 46--51\,ms per image on CUB (38--42 Adam steps) and 1.6--2.4\,ms on CelebA, plus round 1 once per image. GA-ECBM's closed form took about 0.005\,ms (CUB) and 0.004\,ms (CelebA) once warm, and 0.15--0.27\,ms for its first calls, which include GPU warm-up. The ResNet-101 pass (2.1\,ms on CUB, 0.13\,ms on CelebA) is shared and therefore dominates GA-ECBM's total time. The learned gate stayed at its initial schedule on CUB ($w(28)=0.290$ vs.\ 0.291 at initialization), so on CUB the gate is in effect a fixed decreasing schedule; on CelebA it moved from $w(6)=0.27$ to 0.68, i.e., training kept more of the image weight when the concepts explain the label only in part.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/speed_gate.pdf}
+\caption{Left, middle: time per image of an intervention with $k$ verified groups (log scale; RTX 3090, seed 42; GA-ECBM's first calls include GPU warm-up). Right: learned image weight $w(k)$, mean of three seeds (dotted: value at initialization).}
+\label{fig:speed}
+\end{figure}
+
+\subsection{Discussion and Limitations}\label{sec:limits}
+GA-ECBM made interventions in ECBM far less harmful: corrections almost never turned a correct prediction wrong, and the intervention AUC rose on both datasets. The analysis qualifies this result in five ways. First, the CUB gain meets the pre-specified threshold on the mean, and the bootstrap interval excludes zero, but its lower end (0.017) is below 0.02 and only one seed exceeds 0.02 alone. Second, on CelebA, GA-ECBM is as good as an ECBM that keeps the image in AUC, not better. Its advantage there is the near absence of harm and a much smaller spread over seeds, at the cost of less help and of a lower accuracy when most concepts are verified, because the learned gate keeps 68\% of the image weight. Third, the added training losses gave no measurable gain and could be dropped. On CUB the gate stays at its initialization, so its decreasing shape, set before the runs, is more important than its training, and because no other initial value was trained, the sensitivity of the CUB result to that value is unknown. Fourth, against ECBM trained on clean concept targets (one seed) the CUB gain was 0.014. Fifth, low harm must be read together with help. Help minus harm, which equals the mean change in class accuracy over the intervention subsets and levels, was 10.94 points for GA-ECBM against 9.47 (official) and 9.67 (keep-image) on CUB, but 3.30 against $-4.78$ and 6.25 on CelebA (computed from Table~\ref{tab:main}); on CelebA, part of GA-ECBM's low harm thus comes from reacting less to corrections. On CUB, attributes are annotated per species, so verified attributes are consistent with the true species and~\eqref{eq:concept_post} can raise overall concept accuracy without better recognition of each attribute.
+
+The main open question is the comparison with CBM-family models under intervention. In the ECBM paper's own experiments, ECBM had lower class accuracy under intervention than CBM and than CEM trained with random interventions, which its authors attribute to their strict concept bottlenecks (Fig.~2 of~\cite{xu2024ecbm}). We did not train CBM, CEM or \mbox{PCBM-h} under our protocol, so this paper shows that GA-ECBM removes ECBM's harmful interventions, not that it benefits more from interventions than these models; our comparison with them covers accuracy without intervention only, using the values reported in~\cite{xu2024ecbm}.
+
+Further limitations: three seeds per model; interventions simulated with annotated concepts, without wrong or uncertain users~\cite{collins2023uncertainty}; ECBM (keep-image) is our variant of the official procedure, with second-round weights $(1,1,3)$ that were not tuned; the schedule $w(k)$ was not tested inside ECBM's second round, so the effect of the gate is measured only within the additive model; the calibration of the posteriors (e.g., NLL, ECE) was not measured; no direct concept--concept interactions; and one backbone and two datasets, as AWA2, the third dataset of the ECBM paper, was left out because of our compute budget.
+
+%======================================================================
+\section{Conclusion}\label{sec:conclusion}
+%======================================================================
+We built on ECBM because it treats concept intervention as inference in one energy and showed that its official intervention departs from that inference: besides the iterative relaxed search with which ECBM approximates inference, it drops the image evidence and freezes the unverified concepts. GA-ECBM replaces the concept--label network by an additive energy, so that label and concept posteriors under any set of verified concepts are exact and closed-form, and keeps the image with a weight that decreases as concepts are verified. With the official ECBM code, configuration and data on CUB-200-2011 and CelebA, GA-ECBM met the pre-specified criterion on both datasets: the intervention AUC rose by 0.020 and 0.097, harm fell from 1.74\% to 0.02\% and from 19.07\% to 0.19\%, class accuracy without intervention did not fall, and an intervention took a fraction of a millisecond instead of tens of milliseconds. The gate explains the gain on CUB and the additive energy with exact inference the gain on CelebA; the added losses did not help. These findings concern simulated corrections and the stated baselines; they do not establish per-case monotonicity; on CelebA the low harm came with less help; and a comparison under intervention with CBM-family models, which reached higher class accuracy than ECBM under intervention in~\cite{xu2024ecbm}, remains to be done.
+
+\subsubsection*{Code and Data Availability.} {\sloppy CUB-200-2011~\cite{wah2011cub} and CelebA~\cite{liu2015celeba} are publicly available from their original sources. The code, configurations and per-image scores will be made available at \url{https://github.com/LeNhatHuy-CS/GA-ECBM} upon publication.\par}
+
+\bibliographystyle{splncs04}
+\bibliography{refs}
+
+\end{document}
