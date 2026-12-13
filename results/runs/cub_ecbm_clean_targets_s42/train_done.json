@@ -1,0 +1,16 @@
+{
+  "job": "cub_ecbm_clean_targets_s42",
+  "dataset": "cub",
+  "variant": "ecbm_clean_targets",
+  "seed": 42,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 309.48933703104655,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-12-08 16:00:24"
+}

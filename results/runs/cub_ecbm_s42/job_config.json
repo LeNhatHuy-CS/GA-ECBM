@@ -1,0 +1,13 @@
+{
+  "random_seed": 42,
+  "epochs": 300,
+  "repro_variant": "ecbm",
+  "repro_job": "cub_ecbm_s42",
+  "save_top_k": 1,
+  "enable_progress_bar": false,
+  "resume_from_checkpoint": null,
+  "repro_effective_switches": {
+    "kind": "ecbm",
+    "clean_targets": false
+  }
+}

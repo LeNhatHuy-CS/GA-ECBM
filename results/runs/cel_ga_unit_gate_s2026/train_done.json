@@ -1,0 +1,16 @@
+{
+  "job": "cel_ga_unit_gate_s2026",
+  "dataset": "celeba",
+  "variant": "ga_unit_gate",
+  "seed": 2026,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 46.831421852111816,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-12-08 14:53:55"
+}

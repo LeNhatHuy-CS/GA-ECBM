@@ -1,0 +1,42 @@
+{
+  "job": "cub_ecbm_s42",
+  "dataset": "cub",
+  "kind": "ecbm",
+  "cases": 256,
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "backbone_ms_per_image": 2.0644292499127914,
+  "per_k": [
+    {
+      "k": 0,
+      "ms_per_image": 46.32567382805064,
+      "steps_mean": 37.5
+    },
+    {
+      "k": 3,
+      "ms_per_image": 50.56609908592691,
+      "steps_mean": 41.25
+    },
+    {
+      "k": 7,
+      "ms_per_image": 50.97279932033416,
+      "steps_mean": 41.5
+    },
+    {
+      "k": 14,
+      "ms_per_image": 47.30421966416998,
+      "steps_mean": 40.0
+    },
+    {
+      "k": 21,
+      "ms_per_image": 46.15794848052701,
+      "steps_mean": 40.0
+    },
+    {
+      "k": 28,
+      "ms_per_image": 49.772587003872104,
+      "steps_mean": 40.75
+    }
+  ],
+  "note": "ECBM k>0 is round 2 only; an intervention also needs round 1 (k=0) once per image"
+}

@@ -1,0 +1,21 @@
+{
+  "random_seed": 2026,
+  "epochs": 300,
+  "repro_variant": "ga_base_only",
+  "repro_job": "cub_ga_base_only_s2026",
+  "save_top_k": 1,
+  "enable_progress_bar": false,
+  "resume_from_checkpoint": null,
+  "repro_effective_switches": {
+    "kind": "ga",
+    "ga_gate": "unit",
+    "ga_loss_post": false,
+    "ga_loss_int": false,
+    "ga_loss_mono": false,
+    "ga_concept_nll_sum": false,
+    "ga_clean_xc": false,
+    "ga_concept_nll_head": false,
+    "ga_concept_nll_notrunk": false,
+    "ga_concept_nll_group": false
+  }
+}

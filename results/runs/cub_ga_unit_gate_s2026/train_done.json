@@ -1,0 +1,16 @@
+{
+  "job": "cub_ga_unit_gate_s2026",
+  "dataset": "cub",
+  "variant": "ga_unit_gate",
+  "seed": 2026,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 281.1523436069489,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-12-10 14:44:22"
+}

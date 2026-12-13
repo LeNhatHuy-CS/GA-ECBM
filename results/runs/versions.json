@@ -1,0 +1,17 @@
+{
+  "python": "3.11.10",
+  "torch": "2.5.1+cu124",
+  "cuda": "12.4",
+  "torchvision": "0.20.1+cu124",
+  "numpy": "1.26.4",
+  "scikit-learn": "1.5.2",
+  "pytorch-lightning": "1.6.4",
+  "torchmetrics": "0.9.3",
+  "gpus": [
+    "NVIDIA GeForce RTX 3090",
+    "NVIDIA GeForce RTX 3090"
+  ],
+  "cpus": 64,
+  "shm_gb": 62.0,
+  "disk_free_gb": 33
+}

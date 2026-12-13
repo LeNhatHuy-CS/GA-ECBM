@@ -1,0 +1,16 @@
+{
+  "random_seed": 123,
+  "epochs": 300,
+  "repro_variant": "ga",
+  "repro_job": "cub_ga_s123",
+  "save_top_k": 1,
+  "enable_progress_bar": false,
+  "resume_from_checkpoint": null,
+  "repro_effective_switches": {
+    "kind": "ga",
+    "ga_gate": "learned",
+    "ga_loss_post": true,
+    "ga_loss_int": true,
+    "ga_loss_mono": true
+  }
+}

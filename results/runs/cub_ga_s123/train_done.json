@@ -1,0 +1,16 @@
+{
+  "job": "cub_ga_s123",
+  "dataset": "cub",
+  "variant": "ga",
+  "seed": 123,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 285.0536622285843,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-11-29 23:08:13"
+}

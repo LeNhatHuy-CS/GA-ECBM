@@ -1,0 +1,16 @@
+{
+  "job": "cub_ga_base_only_s42",
+  "dataset": "cub",
+  "variant": "ga_base_only",
+  "seed": 42,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 283.0903702815374,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-12-09 20:59:40"
+}

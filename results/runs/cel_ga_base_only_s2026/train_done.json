@@ -1,0 +1,16 @@
+{
+  "job": "cel_ga_base_only_s2026",
+  "dataset": "celeba",
+  "variant": "ga_base_only",
+  "seed": 2026,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 45.872374415397644,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-12-08 17:14:31"
+}

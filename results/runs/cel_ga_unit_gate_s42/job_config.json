@@ -1,0 +1,21 @@
+{
+  "random_seed": 42,
+  "epochs": 300,
+  "repro_variant": "ga_unit_gate",
+  "repro_job": "cel_ga_unit_gate_s42",
+  "save_top_k": 1,
+  "enable_progress_bar": false,
+  "resume_from_checkpoint": null,
+  "repro_effective_switches": {
+    "kind": "ga",
+    "ga_gate": "unit",
+    "ga_loss_post": true,
+    "ga_loss_int": true,
+    "ga_loss_mono": true,
+    "ga_concept_nll_sum": false,
+    "ga_clean_xc": false,
+    "ga_concept_nll_head": false,
+    "ga_concept_nll_notrunk": false,
+    "ga_concept_nll_group": false
+  }
+}

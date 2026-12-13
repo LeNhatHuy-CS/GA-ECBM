@@ -1,0 +1,439 @@
+{
+ "cub_counts": {
+  "A": 141,
+  "B": 1111,
+  "C": 13,
+  "D": 6
+ },
+ "cub": [
+  {
+   "kind": "A",
+   "case": 4529,
+   "true": "Bay-breasted Warbler",
+   "rival": "Green-tailed Towhee",
+   "verified": [
+    "tail shape = not notched",
+    "breast color = none",
+    "size = small"
+   ],
+   "ga_top3_before": [
+    [
+     "Bay-breasted Warbler",
+     1.0
+    ],
+    [
+     "Green-tailed Towhee",
+     0.0
+    ],
+    [
+     "Chestnut-sided Warbler",
+     0.0
+    ]
+   ],
+   "ga_after": [
+    "Bay-breasted Warbler",
+    1.0
+   ],
+   "ecbm": [
+    "Bay-breasted Warbler",
+    "Green-tailed Towhee"
+   ],
+   "ecbm_p_true": [
+    0.04730224609375,
+    0.0012664794921875
+   ],
+   "concepts_right": [
+    112,
+    89,
+    112
+   ],
+   "image_term": [
+    9.257360935211182,
+    7.828645244226408
+   ],
+   "total": [
+    17.333263061176062,
+    15.998332250097928
+   ],
+   "sentence": "Without intervention GA-ECBM predicts Bay-breasted Warbler (p = 1.00); after verifying 3 groups it predicts Bay-breasted Warbler (p = 1.00). Between Bay-breasted Warbler and Green-tailed Towhee, the image term goes from +9.26 to +7.83; the two largest concept terms are upperparts color (+1.16, inferred from the image) and wing color (+1.07, inferred from the image)."
+  },
+  {
+   "kind": "B",
+   "case": 1627,
+   "true": "California Gull",
+   "rival": "Western Gull",
+   "verified": [
+    "upper tail color = grey/black/white",
+    "wing shape = none",
+    "back pattern = solid"
+   ],
+   "ga_top3_before": [
+    [
+     "Western Gull",
+     0.809
+    ],
+    [
+     "California Gull",
+     0.187
+    ],
+    [
+     "Glaucous-winged Gull",
+     0.004
+    ]
+   ],
+   "ga_after": [
+    "California Gull",
+    0.886
+   ],
+   "ecbm": [
+    "Western Gull",
+    "Western Gull"
+   ],
+   "ecbm_p_true": [
+    0.050262451171875,
+    0.02703857421875
+   ],
+   "concepts_right": [
+    103,
+    103,
+    112
+   ],
+   "image_term": [
+    0.0047206878662109375,
+    0.003992130248775538
+   ],
+   "total": [
+    -1.4637165836522108,
+    2.230974623020728
+   ],
+   "sentence": "Without intervention GA-ECBM predicts Western Gull (p = 0.81); after verifying 3 groups it predicts California Gull (p = 0.89). Between California Gull and Western Gull, the image term stays at +0.00; the two largest concept terms are upper tail color = grey/black/white (+3.31, verified) and back pattern = solid (+1.35, verified)."
+  },
+  {
+   "kind": "C",
+   "case": 1838,
+   "true": "Western Gull",
+   "rival": "California Gull",
+   "verified": [
+    "head pattern = plain",
+    "belly pattern = solid",
+    "leg color = none"
+   ],
+   "ga_top3_before": [
+    [
+     "Western Gull",
+     0.355
+    ],
+    [
+     "California Gull",
+     0.27
+    ],
+    [
+     "Glaucous-winged Gull",
+     0.229
+    ]
+   ],
+   "ga_after": [
+    "California Gull",
+    0.306
+   ],
+   "ecbm": [
+    "Western Gull",
+    "Western Gull"
+   ],
+   "ecbm_p_true": [
+    0.103515625,
+    0.061370849609375
+   ],
+   "concepts_right": [
+    105,
+    112,
+    112
+   ],
+   "image_term": [
+    1.9983844757080078,
+    1.6899679326946853
+   ],
+   "total": [
+    0.2730030987658818,
+    -0.023280785929513215
+   ],
+   "sentence": "Without intervention GA-ECBM predicts Western Gull (p = 0.36); after verifying 3 groups it predicts California Gull (p = 0.31). Between Western Gull and California Gull, the image term goes from +2.00 to +1.69; the two largest concept terms are upper tail color (−1.77, inferred from the image) and under tail color (−1.29, inferred from the image)."
+  },
+  {
+   "kind": "D",
+   "case": 4126,
+   "true": "Common Tern",
+   "rival": "Forster's Tern",
+   "verified": [
+    "bill shape = dagger",
+    "wing color = grey/white",
+    "upperparts color = white",
+    "underparts color = white",
+    "breast pattern = solid",
+    "back color = white",
+    "tail shape = not notched",
+    "upper tail color = white",
+    "head pattern = none",
+    "breast color = white",
+    "throat color = white",
+    "eye color = black",
+    "bill length = as long as head",
+    "forehead color = black",
+    "under tail color = white",
+    "nape color = black/white",
+    "belly color = white",
+    "wing shape = none",
+    "size = medium",
+    "shape = none",
+    "back pattern = solid",
+    "tail pattern = solid",
+    "belly pattern = solid",
+    "primary color = white",
+    "leg color = none",
+    "bill color = black",
+    "crown color = black",
+    "wing pattern = solid"
+   ],
+   "ga_top3_before": [
+    [
+     "Forster's Tern",
+     1.0
+    ],
+    [
+     "Least Tern",
+     0.0
+    ],
+    [
+     "Arctic Tern",
+     0.0
+    ]
+   ],
+   "ga_after": [
+    "Forster's Tern",
+    0.889
+   ],
+   "ecbm": [
+    "Forster's Tern",
+    "Common Tern"
+   ],
+   "ecbm_p_true": [
+    0.031219482421875,
+    0.057647705078125
+   ],
+   "concepts_right": [
+    111,
+    111,
+    112
+   ],
+   "image_term": [
+    -13.795813083648682,
+    -3.910006006704421
+   ],
+   "total": [
+    -15.126429820083159,
+    -2.1459468430744124
+   ],
+   "sentence": "Without intervention GA-ECBM predicts Forster's Tern (p = 1.00); after verifying 28 groups it predicts Forster's Tern (p = 0.89). Between Common Tern and Forster's Tern, the image term goes from −13.80 to −3.91; the two largest concept terms are wing color = grey/white (+3.83, verified) and bill color = black (−0.33, verified)."
+  }
+ ],
+ "celeba": {
+  "counts": {
+   "A": 345,
+   "B": 201,
+   "C": 12,
+   "D": 1895
+  },
+  "cases": [
+   {
+    "kind": "A",
+    "case": 1471,
+    "verified": [
+     "Attractive=0"
+    ],
+    "truth": {
+     "Attractive": 0,
+     "High_Cheekbones": 0,
+     "Male": 0,
+     "Mouth_Slightly_Open": 0,
+     "Smiling": 0,
+     "Wearing_Lipstick": 0,
+     "Heavy_Makeup": 0,
+     "Wavy_Hair": 0
+    },
+    "ecbm": [
+     0,
+     17
+    ],
+    "ecbm_differs_from_truth": [
+     [],
+     [
+      "Mouth_Slightly_Open",
+      "Wavy_Hair"
+     ]
+    ],
+    "ga": [
+     0,
+     0
+    ],
+    "ga_differs_from_truth": [
+     [],
+     []
+    ],
+    "ga_p_pred": [
+     0.9988279117039263,
+     0.9984016199356708
+    ],
+    "ga_p_true": [
+     0.9988279117039263,
+     0.9984016199356708
+    ],
+    "ecbm_p_true": [
+     0.055908203125,
+     0.01409149169921875
+    ],
+    "rival": 17,
+    "rival_differs_from_truth": [
+     "Mouth_Slightly_Open",
+     "Wavy_Hair"
+    ],
+    "image_term": [
+     10.365692138671875,
+     9.830253604073732
+    ],
+    "bias": 3.260226160287857,
+    "concept_terms_before": {
+     "Attractive": -0.00014027809118033474,
+     "High_Cheekbones": -0.010109753229388563,
+     "Male": -5.158974900609792e-07,
+     "Mouth_Slightly_Open": -0.00011045581898194712,
+     "Smiling": -4.419015896317546e-06,
+     "Wearing_Lipstick": -0.00038482983649146263
+    },
+    "concept_terms_after": {
+     "Attractive": 0.0,
+     "High_Cheekbones": -0.010109753229388563,
+     "Male": -5.158974900609792e-07,
+     "Mouth_Slightly_Open": -0.00011045581898194712,
+     "Smiling": -4.419015896317546e-06,
+     "Wearing_Lipstick": -0.00038482983649146263
+    },
+    "total": [
+     13.615168047070304,
+     13.079869790563341
+    ],
+    "ga_concepts_right": 6,
+    "ecbm_concepts_right": 5,
+    "ecbm_concepts_after": [
+     "Attractive=0",
+     "High_Cheekbones=0",
+     "Male=0",
+     "Mouth_Slightly_Open=1",
+     "Smiling=0",
+     "Wearing_Lipstick=0"
+    ],
+    "ga_concepts_after": [
+     "Attractive=0",
+     "High_Cheekbones=0",
+     "Male=0",
+     "Mouth_Slightly_Open=0",
+     "Smiling=0",
+     "Wearing_Lipstick=0"
+    ]
+   },
+   {
+    "kind": "B",
+    "case": 2653,
+    "verified": [
+     "Attractive=0"
+    ],
+    "truth": {
+     "Attractive": 0,
+     "High_Cheekbones": 0,
+     "Male": 1,
+     "Mouth_Slightly_Open": 0,
+     "Smiling": 0,
+     "Wearing_Lipstick": 0,
+     "Heavy_Makeup": 0,
+     "Wavy_Hair": 0
+    },
+    "ecbm": [
+     32,
+     32
+    ],
+    "ecbm_differs_from_truth": [
+     [],
+     []
+    ],
+    "ga": [
+     146,
+     32
+    ],
+    "ga_differs_from_truth": [
+     [
+      "Attractive"
+     ],
+     []
+    ],
+    "ga_p_pred": [
+     0.9315819083665313,
+     0.8781948348012131
+    ],
+    "ga_p_true": [
+     0.06781649671054496,
+     0.8781948348012131
+    ],
+    "ecbm_p_true": [
+     0.1085205078125,
+     0.0300750732421875
+    ],
+    "rival": 146,
+    "rival_differs_from_truth": [
+     "Attractive"
+    ],
+    "image_term": [
+     -1.1686687469482422,
+     -1.1083013085827815
+    ],
+    "bias": 2.1223713159561157,
+    "concept_terms_before": {
+     "Attractive": -4.543021261756978,
+     "High_Cheekbones": -0.00022754470819386086,
+     "Male": 0.9694383656363783,
+     "Mouth_Slightly_Open": -6.039686990533255e-06,
+     "Smiling": -5.296574366298046e-05,
+     "Wearing_Lipstick": 8.823905364430118e-05
+    },
+    "concept_terms_after": {
+     "Attractive": 0.0,
+     "High_Cheekbones": -0.00022754470819386086,
+     "Male": 0.9694383656363783,
+     "Mouth_Slightly_Open": -6.039686990533255e-06,
+     "Smiling": -5.296574366298046e-05,
+     "Wearing_Lipstick": 8.823905364430118e-05
+    },
+    "total": [
+     -2.6200786381979295,
+     1.9833100619245094
+    ],
+    "ga_concepts_right": 5,
+    "ecbm_concepts_right": 6,
+    "ecbm_concepts_after": [
+     "Attractive=0",
+     "High_Cheekbones=0",
+     "Male=1",
+     "Mouth_Slightly_Open=0",
+     "Smiling=0",
+     "Wearing_Lipstick=0"
+    ],
+    "ga_concepts_after": [
+     "Attractive=0",
+     "High_Cheekbones=0",
+     "Male=1",
+     "Mouth_Slightly_Open=0",
+     "Smiling=0",
+     "Wearing_Lipstick=0"
+    ]
+   }
+  ]
+ }
+}

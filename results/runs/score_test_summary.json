@@ -1,0 +1,218 @@
+{
+  "cub_ga_s42:bench": {
+    "status": "done",
+    "minutes": 0.2,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_s42/score_test_bench.out"
+  },
+  "cub_ecbm_s42:bench": {
+    "status": "done",
+    "minutes": 1.4,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_s42/score_test_bench.out"
+  },
+  "cel_ga_s42:bench": {
+    "status": "done",
+    "minutes": 0.9,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_s42/score_test_bench.out"
+  },
+  "cel_ecbm_s42:bench": {
+    "status": "done",
+    "minutes": 0.9,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ecbm_s42/score_test_bench.out"
+  },
+  "cub_ecbm_s123:official": {
+    "status": "done",
+    "minutes": 259.1,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_s123/score_test_official.out"
+  },
+  "cub_ecbm_s42:official": {
+    "status": "done",
+    "minutes": 259.4,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_s42/score_test_official.out"
+  },
+  "cub_ecbm_s123:keep_image": {
+    "status": "done",
+    "minutes": 259.7,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_s123/score_test_keep_image.out"
+  },
+  "cub_ecbm_clean_targets_s42:official": {
+    "status": "done",
+    "minutes": 259.9,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_clean_targets_s42/score_test_official.out"
+  },
+  "cub_ecbm_s42:keep_image": {
+    "status": "done",
+    "minutes": 260.9,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_s42/score_test_keep_image.out"
+  },
+  "cub_ecbm_clean_targets_s42:keep_image": {
+    "status": "done",
+    "minutes": 263.4,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_clean_targets_s42/score_test_keep_image.out"
+  },
+  "cel_ecbm_s42:official": {
+    "status": "done",
+    "minutes": 4.9,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ecbm_s42/score_test_official.out"
+  },
+  "cel_ecbm_s42:keep_image": {
+    "status": "done",
+    "minutes": 4.9,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ecbm_s42/score_test_keep_image.out"
+  },
+  "cel_ecbm_s123:official": {
+    "status": "done",
+    "minutes": 5.0,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ecbm_s123/score_test_official.out"
+  },
+  "cel_ecbm_s123:keep_image": {
+    "status": "done",
+    "minutes": 4.7,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ecbm_s123/score_test_keep_image.out"
+  },
+  "cel_ga_s42:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.1,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_s42/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ecbm_s2026:official": {
+    "status": "done",
+    "minutes": 265.4,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_s2026/score_test_official.out"
+  },
+  "cel_ecbm_s2026:official": {
+    "status": "done",
+    "minutes": 4.7,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ecbm_s2026/score_test_official.out"
+  },
+  "cel_ga_s123:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.4,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_s123/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_s42:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.1,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_s42/score_test_posterior+map+gate_off.out"
+  },
+  "cel_ga_s2026:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.7,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_s2026/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_s123:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.2,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_s123/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_s2026:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.0,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_s2026/score_test_posterior+map+gate_off.out"
+  },
+  "cel_ga_unit_gate_s42:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.3,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_unit_gate_s42/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ecbm_s2026:keep_image": {
+    "status": "done",
+    "minutes": 266.9,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ecbm_s2026/score_test_keep_image.out"
+  },
+  "cel_ga_unit_gate_s123:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.3,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_unit_gate_s123/score_test_posterior+map+gate_off.out"
+  },
+  "cel_ga_unit_gate_s2026:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 1.3,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_unit_gate_s2026/score_test_posterior+map+gate_off.out"
+  },
+  "cel_ecbm_s2026:keep_image": {
+    "status": "done",
+    "minutes": 4.4,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ecbm_s2026/score_test_keep_image.out"
+  },
+  "cel_ga_base_only_s42:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 2.9,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_base_only_s42/score_test_posterior+map+gate_off.out"
+  },
+  "cel_ga_base_only_s123:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 3.5,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_base_only_s123/score_test_posterior+map+gate_off.out"
+  },
+  "cel_ga_base_only_s2026:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 3.9,
+    "exit": 0,
+    "log": "/workspace/runs/cel_ga_base_only_s2026/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_base_only_s42:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 5.0,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_base_only_s42/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_unit_gate_s42:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 5.6,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_unit_gate_s42/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_unit_gate_s2026:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 5.5,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_unit_gate_s2026/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_unit_gate_s123:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 5.5,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_unit_gate_s123/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_base_only_s123:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 4.7,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_base_only_s123/score_test_posterior+map+gate_off.out"
+  },
+  "cub_ga_base_only_s2026:posterior+map+gate_off": {
+    "status": "done",
+    "minutes": 3.3,
+    "exit": 0,
+    "log": "/workspace/runs/cub_ga_base_only_s2026/score_test_posterior+map+gate_off.out"
+  }
+}
