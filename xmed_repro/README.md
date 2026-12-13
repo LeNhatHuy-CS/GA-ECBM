@@ -87,7 +87,28 @@ bash xmed_repro/mac/vast.sh budget                    # every rental, spent so f
 CUB (counts, concept vectors) and CelebA (official draw, sizes), runs the CPU tests, records versions and hardware
 (`runs/versions.json`; stops if no GPU, too little `/dev/shm` or disk), then runs `run_stage.py STAGE`. Its log is
 `runs/start.log`; `runs/stage<N>.exit` holds the exit code at the end. If a job or the instance stops, run
-`launch.sh` again: finished jobs are skipped and interrupted ones resume from `exp/last.ckpt`.
+`launch.sh` again: finished jobs are skipped and interrupted ones resume from `exp/last.ckpt`. The exit file is also
+written when a check fails before the stage, so that `mac/autopull.sh` does not wait on an idle instance.
+
+### Test split (scoring-only stage `test`, only after the explicit decision to score the test split)
+
+No training: every trained job of stages 2, 3a, 3b and 3c is scored on the test split from its `final_weights.pt`
+(`mac/push_runs.sh` copies them up; `launch.sh` does it for scoring stages), one task per ECBM variant and one per
+GA-ECBM job, plus four timing tasks (`bench_speed.py`, validation images only).
+
+```bash
+PER_GPU=2 bash xmed_repro/mac/vast.sh create OFFER_ID test   # 2 GPUs; refused if the Vast credit < the upper estimate
+START_ENV="ALLOW_TEST_SCORING=1" START_ARGS="--per-gpu 2" bash xmed_repro/mac/launch.sh HOST PORT test
+bash xmed_repro/mac/status.sh HOST PORT                      # last progress line of every task ("j/47 subsets done")
+AUTO_DESTROY=1 nohup bash xmed_repro/mac/autopull.sh HOST PORT test INSTANCE_ID > vast_runs/autopull_stagetest.log 2>&1 &
+python xmed_repro/collect.py --split test                    # table + the criteria fixed before (PLAN_stage3.md)
+python xmed_repro/qualitative.py --split test --seed 42      # case kinds A-D, explanations, LaTeX table
+```
+
+After the pull, `mac/check_pull.py` checks every output (`score_test_<variant>.json` without case limit,
+`cases_test_<variant>.npz`, `energies_test.npz` for GA-ECBM, `bench_speed.json`). `autopull.sh` destroys the
+instance only when all of them are there; otherwise it stops it (GPU billing ends, the disk keeps the files). While
+waiting it pulls once early if the Vast credit falls below 1 USD.
 
 ## Differences from the official run
 
@@ -115,4 +136,7 @@ CUB (counts, concept vectors) and CelebA (official draw, sizes), runs the CPU te
 | [`start.sh`](start.sh), [`requirements.txt`](requirements.txt) | the one command on the instance: packages, checks, stage |
 | [`mac/build_bundle.sh`](mac/build_bundle.sh), [`mac/download_wheels.sh`](mac/download_wheels.sh), [`mac/rehearse.sh`](mac/rehearse.sh) | bundle on the Mac, Linux wheels, local rehearsal in Docker |
 | [`mac/vast.sh`](mac/vast.sh), [`mac/budget.py`](mac/budget.py), [`mac/launch.sh`](mac/launch.sh), [`mac/push.sh`](mac/push.sh), [`mac/status.sh`](mac/status.sh), [`mac/pull.sh`](mac/pull.sh) | rent / destroy with a 30 USD budget, copy up and start, follow, copy results down |
+| [`score_stage.py`](score_stage.py), [`bench_speed.py`](bench_speed.py), [`macro_f1.py`](macro_f1.py) | scoring-only stage on all GPUs (`--per-gpu N`), inference time per image, Macro F1 |
+| [`qualitative.py`](qualitative.py) | Mac: qualitative cases (A–D) and template explanations from `cases_*.npz` + `energies_*.npz` |
+| [`mac/push_runs.sh`](mac/push_runs.sh), [`mac/autopull.sh`](mac/autopull.sh), [`mac/check_pull.py`](mac/check_pull.py) | weights up for a scoring stage; pull in the background, check the outputs, then Destroy or Stop |
 | [`tests/test_xmed_repro.py`](tests/test_xmed_repro.py) | CPU checks (no training) |

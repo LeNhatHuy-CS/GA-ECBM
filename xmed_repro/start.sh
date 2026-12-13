@@ -19,6 +19,11 @@ mkdir -p "$WORK/runs"
 exec > >(tee -a "$WORK/runs/start.log") 2>&1
 exec 9>"$WORK/runs/.start.lock"
 flock -n 9 || { echo "start.sh is already running (log: $WORK/runs/start.log)"; exit 1; }
+# stage<N>.exit tells mac/autopull.sh that this run has ended: remove the one of an earlier run, and write it on every
+# end from here on, also when a check fails before the stage (set -e), so that autopull does not wait for ever on an
+# instance that bills while doing nothing. Not for the check-only rehearsal, which is no stage.
+rm -f "$WORK/runs/stage${STAGE}.exit"
+trap 'code=$?; [ "${START_CHECK_ONLY:-0}" = 1 ] || [ -f "$WORK/runs/stage${STAGE}.exit" ] || echo "$code" > "$WORK/runs/stage${STAGE}.exit"' EXIT
 step() { echo; echo "== $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 command -v python >/dev/null || { echo "no python in PATH"; exit 1; }
 step "stage $STAGE on $(hostname), $(python --version)"
@@ -106,9 +111,14 @@ if [ "${START_CHECK_ONLY:-0}" = 1 ]; then
   exit 0
 fi
 
-step "stage $STAGE: training and validation scoring (python run_stage.py $STAGE $*)"
+# training stages run run_stage.py (train + validation scoring); scoring-only stages (jobs.SCORE_STAGES, e.g. "test")
+# run score_stage.py on weights pushed from the Mac (mac/push_runs.sh)
+ENTRY=run_stage.py
+python -c "import sys; sys.path.insert(0, '$HERE'); import jobs; sys.exit(0 if '$STAGE' in jobs.SCORE_STAGES else 1)" \
+  && ENTRY=score_stage.py
+step "stage $STAGE: python $ENTRY $STAGE $*"
 set +e
-python "$HERE/run_stage.py" "$STAGE" --work "$WORK" "$@"
+python "$HERE/$ENTRY" "$STAGE" --work "$WORK" "$@"
 code=$?
 set -e
 echo "$code" > "$WORK/runs/stage${STAGE}.exit"

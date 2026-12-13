@@ -18,7 +18,12 @@ Checks:
  9. score.py: the plans (47 CUB subsets, 64 CelebA), author_run_optim equals the copy in the Kaggle score notebook,
     evaluate() runs for GA and ECBM, the inference-only variants reuse round 1;
 10. jobs / run_job / run_stage: unique names, job config, LPT plan; compat shim makes deterministic mode warn-only;
-11. compat shim 4: the label loss without the slow lookup equals the official loss and its gradient bit for bit.
+11. compat shim 4: the label loss without the slow lookup equals the official loss and its gradient bit for bit;
+12. round 7 ("ga_r7"): each of its four switches does what it says, nothing else changes (round7_switches).
+    round 7g ("ga_r7g"): concept NLL summed over groups (CUB 28) instead of concepts; CelebA = ga_r7 (round7g_group_nll);
+13. scoring stage on Vast: progress lines of score.py, one console file per task, the output check after the pull
+    (mac/check_pull.py), the credit check of mac/budget.py (scoring_stage_bookkeeping);
+14. qualitative.py: the four case kinds on a hand-made example, readable concept values (qualitative_case_kinds).
 """
 import argparse
 import ast
@@ -266,6 +271,122 @@ def each_switch_changes_only_its_part():
     assert model.theta.grad is not None and model.theta.grad.abs().sum() > 0 and model.gate_steps.grad is None
 
 
+@test
+def round7_switches():
+    """ga_r7: same xy / cy / int / mono as GA-ECBM (the random draws are unchanged); L_xc on clean concepts (CUB);
+    concept NLL = sum over concepts of the same values; the concept NLL reaches neither the backbone, nor theta, b_y,
+    E_class, only the concept head; the detached-trunk copy has the same values in training mode (dropout)."""
+    from ga_ecbm_xmed import GAECBM, GASwitches, ga_losses
+    from repro_variants import expand
+    args = make_args("cub")
+    loss_label, loss_concept = losses()
+    seed(4)
+    images, labels, concepts = batch(args)
+    out, models = {}, {}
+    for variant in ("ga", "ga_r7"):
+        spec = expand(variant)
+        variant_args = make_args("cub", **{k: v for k, v in spec.items() if k.startswith("ga_")})
+        seed(5)
+        models[variant] = GAECBM(variant_args, EMB, 112, HID, 200).train()
+        seed(6)
+        out[variant] = ga_losses(models[variant], loss_label, loss_concept, images, labels, concepts.clone())
+        if variant == "ga_r7":
+            after_r7 = torch.get_rng_state()
+        else:
+            after_ga = torch.get_rng_state()
+    assert models["ga_r7"].switches == GASwitches(concept_nll_sum=True, clean_xc=True, concept_nll_head=True,
+                                                  concept_nll_notrunk=True)
+    assert torch.equal(after_r7, after_ga), "round 7 changed the random draws"
+    ga, r7 = out["ga"][2], out["ga_r7"][2]
+    for name in ("xy", "cy", "int", "mono"):
+        assert torch.allclose(r7[name], ga[name], atol=1e-6), name
+    clean_xc = loss_concept(out["ga"][3][1], out["ga"][3][2])
+    assert torch.allclose(r7["xc"], clean_xc, atol=1e-6)
+    nll_y = F.nll_loss(out["ga"][3][3], labels)
+    assert torch.allclose(r7["joint"] - nll_y, 112 * (ga["joint"] - nll_y), rtol=1e-4), "concept NLL is not the sum"
+    # gradient routing of the concept NLL alone
+    model = models["ga_r7"]
+    seed(7)
+    e_class, e_concept, e_nll = model.energies(images, notrunk_copy=True)
+    assert torch.equal(e_concept, e_nll), "detached-trunk copy differs (dropout masks)"
+    p_head = model.concept_posterior_head_only(e_class, e_nll)
+    assert torch.allclose(p_head, model.posterior(e_class, e_concept)[1], atol=1e-6)
+    nll = F.binary_cross_entropy(p_head.clamp(1e-6, 1 - 1e-6), concepts.float(), reduction="none").sum(1).mean()
+    head = model.energy_model
+    trunk = list(model.backbone.parameters())
+    concept_head = list(head.xc_fc1.parameters()) + [head.c_embedding] + list(head.classifier_xc.parameters())
+    label_side = [model.theta, model.label_bias] + list(head.xy_fc1.parameters()) + [head.y_embedding]
+    grads = torch.autograd.grad(nll, trunk + concept_head + label_side, allow_unused=True)
+    size = lambda gs: sum(0.0 if g is None else float(g.abs().sum()) for g in gs)
+    n_t, n_c = len(trunk), len(concept_head)
+    assert size(grads[:n_t]) == 0, "concept NLL reaches the backbone"
+    assert size(grads[n_t + n_c:]) == 0, "concept NLL reaches theta / b_y / E_class"
+    assert size(grads[n_t:n_t + n_c]) > 0, "concept NLL does not train the concept head"
+    # without notrunk the same NLL would reach the backbone (the check above is not vacuous)
+    p_plain = model.concept_posterior_head_only(e_class, e_concept)
+    nll_plain = F.binary_cross_entropy(p_plain.clamp(1e-6, 1 - 1e-6), concepts.float(), reduction="none").sum(1).mean()
+    assert size(torch.autograd.grad(nll_plain, trunk, allow_unused=True)) > 0
+    try:
+        expand_bad = dict(expand("ga_r7"), ga_concept_nll_head=False)
+        GAECBM(make_args("cub", **expand_bad), EMB, 112, HID, 200)
+        raise AssertionError("notrunk without head was accepted")
+    except AssertionError as error:
+        assert "needs concept_nll_head" in str(error), error
+
+
+@test
+def round7g_group_nll():
+    """ga_r7g: CUB concept NLL = sum over the 28 groups of the group means (not the sum over 112 concepts); CelebA
+    (one concept per group) exactly ga_r7; xy / xc / cy / int / mono and the random draws as in ga_r7."""
+    from ga_ecbm_xmed import GAECBM, GASwitches, ga_losses, concept_groups
+    from repro_variants import expand
+    for dataset, n_c, n_y in (("cub", 112, 200), ("celeba", 6, 16)):
+        args = make_args(dataset)
+        loss_label, loss_concept = losses()
+        if dataset == "celeba":
+            from loss import EBMLoss_concept, EBMLoss_label
+            loss_label, loss_concept = EBMLoss_label(list(range(16)), device="cpu"), EBMLoss_concept(list(range(6)), device="cpu")
+        seed(4)
+        images, labels, concepts = batch(args)
+        out, models, rng = {}, {}, {}
+        for variant in ("ga_r7", "ga_r7g"):
+            spec = expand(variant)
+            seed(5)
+            models[variant] = GAECBM(make_args(dataset, **{k: v for k, v in spec.items() if k.startswith("ga_")}),
+                                     EMB, n_c, HID, n_y).train()
+            seed(6)
+            out[variant] = ga_losses(models[variant], loss_label, loss_concept, images, labels, concepts.clone())
+            rng[variant] = torch.get_rng_state()
+        assert models["ga_r7g"].switches == GASwitches(concept_nll_group=True, clean_xc=True, concept_nll_head=True,
+                                                       concept_nll_notrunk=True)
+        assert torch.equal(rng["ga_r7"], rng["ga_r7g"]), "random draws changed"
+        a, b = out["ga_r7"][2], out["ga_r7g"][2]
+        for name in ("xy", "xc", "cy", "int", "mono"):
+            assert torch.allclose(a[name], b[name], atol=1e-6), (dataset, name)
+        nll_y = F.nll_loss(out["ga_r7"][3][3], labels)
+        sum_c, grp = a["joint"] - nll_y, b["joint"] - nll_y
+        if dataset == "celeba":
+            assert torch.allclose(sum_c, grp, atol=1e-6), "CelebA: group NLL differs from the sum"
+        else:
+            # recompute the group form by hand from the same posterior
+            model = models["ga_r7g"]
+            seed(7)
+            e_class, e_concept, e_nll = model.energies(images, notrunk_copy=True)
+            p = model.concept_posterior_head_only(e_class, e_nll).clamp(1e-6, 1 - 1e-6)
+            per = F.binary_cross_entropy(p, concepts.float(), reduction="none")
+            groups = concept_groups("cub", 112)
+            assert len(groups) == 28
+            by_hand = torch.stack([per[:, g].mean(1) for g in groups], 1).sum(1).mean()
+            assert torch.allclose((per * model.group_weight).sum(1).mean(), by_hand, atol=1e-6)
+            ratio = float(sum_c / grp)
+            assert 1.5 < ratio < 112, ratio          # smaller than the 112-concept sum, larger than a single group
+    try:
+        GAECBM(make_args("cub", **dict(expand("ga_r7g"), ga_concept_nll_sum=True)), EMB, 112, HID, 200)
+        raise AssertionError("sum and group together were accepted")
+    except AssertionError as error:
+        assert "exclusive" in str(error), error
+
+
 # ------------------------------------------------------------------------------------------------ 6 clean targets
 @test
 def clean_targets_fix_cub_and_are_a_no_op_on_celeba():
@@ -438,11 +559,53 @@ def score_end_to_end_on_fake_celeba():
             cases = np.load(WORK / "runs" / name / f"cases_val_{variant}.npz")
             assert cases["pred_y"].shape == (64, 5) and cases["pred_c"].shape == (64, 5, 1)
     assert reports["smoke_cel_ecbm"]["inference_chunk"] == 512 and len(reports["smoke_cel_ga"]["gate"]) == 7
+
+    # energies_<split>.npz (GA only): the posterior recomputed from the saved arrays gives the scored predictions
+    assert not (WORK / "runs" / "smoke_cel_ecbm" / "energies_val.npz").exists()
+    saved = np.load(WORK / "runs" / "smoke_cel_ga" / "energies_val.npz")
+    cases = np.load(WORK / "runs" / "smoke_cel_ga" / "cases_val_posterior.npz")
+    n = int(saved["n_concepts"])
+    values = np.unpackbits(saved["concepts"], axis=1)[:, :n]
+    groups, plan = json.loads(str(saved["groups"])), json.loads(str(cases["subsets"]))
+    t1 = -saved["e_concept"][..., 1][:, None, :].astype(np.float64) + saved["theta"][None]
+    t0 = np.broadcast_to(-saved["e_concept"][..., 0][:, None, :].astype(np.float64), t1.shape)
+    labels = saved["labels"].astype(int)
+    for j, verified in enumerate(plan):
+        per_concept = np.logaddexp(t0, t1)
+        index = [i for g in verified for i in groups[g]]
+        if index:
+            observed = np.where(values[:, None, :] == 1, t1, t0)
+            per_concept[..., index] = observed[..., index]
+        logit = -saved["gate"][len(verified)] * saved["e_class"] + saved["label_bias"][None] + per_concept.sum(-1)
+        p = np.exp(logit - logit.max(1, keepdims=True))
+        p /= p.sum(1, keepdims=True)
+        assert (p.argmax(1) == cases["pred_y"][j]).all(), j
+        assert np.abs(p[np.arange(len(labels)), labels] - cases["p_true"][j].astype(np.float64)).max() < 2e-3, j
+
+    # qualitative.py: same posterior per case; the log-odds split (image + b_y + groups) adds up to the logit gap
+    import qualitative
+    scores = qualitative.GAScores(WORK / "runs" / "smoke_cel_ga" / "energies_val.npz")
+    ga_cases = qualitative.load_cases(WORK / "runs" / "smoke_cel_ga" / "cases_val_posterior.npz")
+    assert ga_cases["subsets"] == [tuple(g) for g in plan] and (ga_cases["labels"] == labels).all()
+    classes, names, _, _ = qualitative.generic_names(scores.e_class.shape[1], n)
+    for j, verified in enumerate(ga_cases["subsets"]):
+        for i in range(len(labels)):
+            p = scores.probabilities(i, verified)
+            assert int(p.argmax()) == ga_cases["pred_y"][j, i] and abs(p[labels[i]] - ga_cases["p_true"][j, i]) < 2e-3
+            text, a, b, image, bias, terms = qualitative.explain(scores, i, verified, classes, names)
+            assert a == p.argmax() and abs(image + bias + terms.sum() - np.log(p[a] / p[b])) < 1e-8, (i, j)
+    assert "(verified," in qualitative.explain(scores, 0, ga_cases["subsets"][-1], classes, names)[0] or \
+        all(abs(t) <= 0.05 for t in qualitative.explain(scores, 0, ga_cases["subsets"][-1], classes, names)[5])
+    # the guard is checked with the flag unset: start.sh runs these checks with ALLOW_TEST_SCORING=1 on a test stage
+    saved = os.environ.pop("ALLOW_TEST_SCORING", None)
     try:
         score.score(jobs.get("smoke_cel_ga"), WORK, splits=("test",), log=lambda message: None)
         raise AssertionError("test split scored without ALLOW_TEST_SCORING")
     except SystemExit:
         pass
+    finally:
+        if saved is not None:
+            os.environ["ALLOW_TEST_SCORING"] = saved
     pulled = WORK / "pulled"                                           # as after mac/pull.sh, without the limit
     for name, job_name, variant in (("smoke_cel_ga", "cel_ga_s42", "ga"), ("smoke_cel_ecbm", "cel_ecbm_s42", "ecbm")):
         report = dict(reports[name], job=job_name, variant=variant, seed=42, limit=None)
@@ -453,6 +616,45 @@ def score_end_to_end_on_fake_celeba():
     assert out.returncode == 0 and "Reproduction gate" in out.stdout and "paired by seed" in out.stdout, out.stderr
     out = subprocess.run([sys.executable, str(XMED / "status.py"), "--work", str(WORK)], capture_output=True, text=True)
     assert out.returncode == 0 and "smoke_cel_ga" in out.stdout, out.stderr
+
+    # --separate (score_stage.py): one file per variant, same numbers as the merged file
+    ecbm_job = jobs.get("smoke_cel_ecbm")
+    single = score.score(ecbm_job, WORK, variants=["keep_image"], limit=ecbm_job.score_limit,
+                         log=lambda message: None, separate=True)
+    separate_file = WORK / "runs" / "smoke_cel_ecbm" / "score_val_keep_image.json"
+    assert separate_file.exists() and list(json.loads(separate_file.read_text())["variants"]) == ["keep_image"]
+    assert single["variants"]["keep_image"]["intervention_auc"] == \
+        reports["smoke_cel_ecbm"]["variants"]["keep_image"]["intervention_auc"]
+    assert not score.scored_variant(ecbm_job, WORK, "val", "keep_image")      # limited scoring does not count
+
+    # collect.py: per-variant files are read, and the stage-3 section compares ECBM_clean_targets / ablations
+    staged = WORK / "staged"
+    base = reports["smoke_cel_ecbm"]["variants"]["official"]
+    for job_name, variant, scoring, shift in (("cub_ecbm_s42", "ecbm", "official", 0.0),
+                                              ("cub_ecbm_clean_targets_s42", "ecbm_clean_targets", "official", 0.015),
+                                              ("cub_ga_s42", "ga", "posterior", 0.05),
+                                              ("cub_ga_unit_gate_s42", "ga_unit_gate", "posterior", 0.025),
+                                              ("cub_ga_base_only_s42", "ga_base_only", "posterior", 0.01)):
+        result = json.loads(json.dumps(base))
+        result["intervention_auc"] = base["intervention_auc"] + shift
+        (staged / job_name).mkdir(parents=True)
+        (staged / job_name / f"score_val_{scoring}.json").write_text(json.dumps(
+            {"job": job_name, "dataset": "cub", "variant": variant, "seed": 42, "checkpoint_epochs": 300,
+             "limit": None, "variants": {scoring: result}}))
+    out = subprocess.run([sys.executable, str(XMED / "collect.py"), "--runs", str(staged)], capture_output=True,
+                         text=True)
+    assert out.returncode == 0, out.stderr
+    assert "-> BETTER (int_auc)" in out.stdout, out.stdout                     # +0.015 >= 0.01
+    assert "c. gate" in out.stdout and "(close to the threshold" in out.stdout, out.stdout   # +0.025
+    assert "c. structure" in out.stdout and "c. added losses" in out.stdout, out.stdout
+
+    # bench_speed.py on the fake folder (CPU): one row per k, ECBM reports its optimisation steps
+    import bench_speed
+    for name in ("smoke_cel_ga", "smoke_cel_ecbm"):
+        timing = bench_speed.bench(jobs.get(name), WORK, cases=5, log=lambda message: None)
+        assert [row["k"] for row in timing["per_k"]] == list(range(7)) and timing["backbone_ms_per_image"] > 0
+        assert ("steps_mean" in timing["per_k"][1]) == (name == "smoke_cel_ecbm")
+        assert (WORK / "runs" / name / "bench_speed.json").exists()
 
 
 # ------------------------------------------------------------------------------------------------ 9 scoring
@@ -503,10 +705,127 @@ def scoring_protocol():
     ga = GAECBM(args, EMB, 6, HID, 16).eval()
     energies = (torch.randn(12, 16), torch.randn(12, 6, 2))
     for decode, use_gate in score.GA_DECODERS.values():
+        lines = []
         result, _ = score.evaluate(score.ga_predictor(ga, energies, concepts, "cpu", decode, use_gate), cel_plan,
-                                   group_of, labels, concepts)
+                                   group_of, labels, concepts, progress=lines.append, every=0.0)
         all_verified = result["curve"][-1]
         assert all_verified["concept_accuracy"] == 1.0 and all_verified["subsets"] == 1
+        assert all_verified["concept_f1_macro"] == 1.0 and 0 <= result["unintervened"]["class_f1_macro"] <= 1
+        # progress: one line before each subset after the first, counting the finished ones
+        assert len(lines) == 63 and lines[0].startswith("1/64 subsets done") and lines[-1].startswith("63/64 "), lines[:2]
+        assert "min left" in lines[0]
+
+
+@test
+def macro_f1_matches_sklearn_and_cases_file():
+    from sklearn.metrics import f1_score
+    import macro_f1
+    rng = np.random.default_rng(0)
+    labels, pred = rng.integers(0, 20, 300), rng.integers(0, 25, 300)      # some predicted classes are never true
+    expected = f1_score(labels, pred, labels=np.unique(labels), average="macro", zero_division=0)
+    assert abs(macro_f1.class_f1_macro(labels, pred) - expected) < 1e-12
+    concepts, pred_c = rng.integers(0, 2, (300, 6)), rng.integers(0, 2, (300, 6))
+    expected = np.mean([f1_score(concepts[:, j], pred_c[:, j], average="macro") for j in range(6)])
+    assert abs(macro_f1.concept_f1_macro(concepts, pred_c) - expected) < 1e-12
+    path = WORK / "cases_val_fake.npz"                                      # layout written by score.py
+    np.savez_compressed(path, labels=labels.astype(np.int16), concepts=np.packbits(concepts.astype(np.uint8), axis=1),
+                        n_concepts=6, ratios=np.array([0.0, 1.0]), pred_y=np.stack([pred, labels]).astype(np.int16),
+                        pred_c=np.stack([np.packbits(pred_c.astype(np.uint8), axis=1)] * 2))
+    assert macro_f1.from_cases(path) == (macro_f1.class_f1_macro(labels, pred), macro_f1.concept_f1_macro(concepts, pred_c))
+
+
+@test
+def scoring_stage_bookkeeping():
+    """Vast scoring stage: one console file per task, every output listed and checked after the pull, budget check."""
+    import contextlib
+    import io
+    import jobs
+    import score_stage
+    tasks = jobs.score_tasks("test")
+    names = [score_stage.out_file(Path("/w/runs"), t, "test").name for t in tasks if t.job.name == "cub_ecbm_s42"]
+    assert sorted(names) == ["score_test_bench.out", "score_test_keep_image.out", "score_test_official.out"], names
+    outputs = jobs.score_outputs("test")
+    assert set(outputs) == set(jobs.TRAINED)
+    assert outputs["cub_ecbm_s123"] == ["score_test_official.json", "cases_test_official.npz",
+                                        "score_test_keep_image.json", "cases_test_keep_image.npz"]
+    assert "energies_test.npz" in outputs["cel_ga_unit_gate_s42"] and "bench_speed.json" in outputs["cel_ga_s42"]
+    # a complete pull passes; a missing file, a limited scoring or a broken npz is reported as MISSING (exit 1)
+    pulled = WORK / "pulled_scoring_stage"
+    for job, files in outputs.items():
+        (pulled / job).mkdir(parents=True)
+        for name in files:
+            if name.endswith(".npz"):
+                np.savez_compressed(pulled / job / name, x=np.zeros(1))
+            else:
+                variant = name[len("score_test_"):-len(".json")]
+                (pulled / job / name).write_text(json.dumps({"limit": None, "variants": {variant: {}}}))
+    (pulled / "score_test_summary.json").write_text(json.dumps({"a": {"status": "done"}}))
+    check = lambda *extra: subprocess.run([sys.executable, str(XMED / "mac" / "check_pull.py"), *extra],
+                                          capture_output=True, text=True)
+    out = check("test", str(pulled))
+    assert out.returncode == 0 and "MISSING" not in out.stdout, out.stdout + out.stderr
+    total = sum(len(files) for files in outputs.values())
+    assert f"{total}/{total} output files complete" in out.stdout, out.stdout
+    (pulled / "cub_ga_s42" / "energies_test.npz").unlink()
+    (pulled / "cub_ecbm_s42" / "score_test_official.json").write_text(json.dumps({"limit": 64, "variants": {"official": {}}}))
+    (pulled / "cel_ecbm_s42" / "cases_test_keep_image.npz").write_text("cut off")
+    (pulled / "score_test_summary.json").write_text(json.dumps({"cub_ga_s42:posterior+map+gate_off": {"status": "failed"}}))
+    out = check("test", str(pulled))
+    assert out.returncode == 1 and out.stdout.count("MISSING") == 3, out.stdout
+    assert "MISSING cub_ga_s42/energies_test.npz: not there" in out.stdout
+    assert "first 64 cases only" in out.stdout and "not a readable npz" in out.stdout
+    assert "failed tasks in score_test_summary.json: cub_ga_s42" in out.stdout
+    out = check("3b", str(pulled))                                    # training stages: pull.sh checks them
+    assert out.returncode == 0 and out.stdout == "", out.stdout
+    # budget: the upper estimate (one task per GPU) against the budget and the Vast credit; PER_GPU only informs
+    os.environ["LEDGER"] = str(WORK / "ledger.json")                  # empty ledger, nothing written by check
+    sys.path.insert(0, str(XMED / "mac"))
+    import budget
+    budget.LEDGER = WORK / "ledger.json"
+    upper = budget.makespan("test", 2) + jobs.SETUP_HOURS
+    assert budget.makespan("test", 2, per_gpu=2) < budget.makespan("test", 2) <= budget.makespan("test", 1)
+    for credit_now, expected in ((None, 0), (upper * 0.456 + 0.01, 0), (upper * 0.456 - 0.01, 1)):
+        with contextlib.redirect_stdout(io.StringIO()) as text:
+            assert budget.check("test", 0.456, 2, credit_now) == expected, (credit_now, text.getvalue())
+    assert "LOW CREDIT" in text.getvalue()
+    os.environ["ALLOW_LOW_CREDIT"] = "1"
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert budget.check("test", 0.456, 2, 1.0) == 0
+    finally:
+        del os.environ["ALLOW_LOW_CREDIT"]
+    assert not (WORK / "ledger.json").exists()
+
+
+@test
+def qualitative_case_kinds():
+    """select(): one case of each kind A-D on a hand-made example (4 cases, groups {0} and {1}, subsets (), (0,),
+    (0, 1)); group_value() names the value of a single-concept group."""
+    import qualitative
+    y = np.array([0, 1, 2, 3])
+    truth = np.array([[1, 0], [1, 1], [0, 0], [1, 0]])
+    subsets = [(), (0,), (0, 1)]
+    ga_pred_c = np.stack([np.array([[1, 0], [0, 1], [0, 0], [1, 0]])] * 3)   # case 1: GA had group 0 wrong
+    ga = {"labels": y, "concepts": truth, "subsets": subsets, "pred_c": ga_pred_c,
+          "pred_y": np.array([[0, 9, 2, 9], [0, 1, 2, 9], [0, 1, 7, 8]]),
+          "p_true": np.array([[.9, .1, .8, .2], [.9, .7, .8, .1], [.9, .7, .3, .05]])}
+    ecbm = {"labels": y, "concepts": truth, "subsets": subsets, "pred_c": np.stack([truth] * 3),
+            "pred_y": np.array([[0, 9, 2, 3], [5, 9, 2, 3], [5, 9, 2, 3]]),
+            "p_true": np.array([[.8, .1, .8, .6], [.2, .1, .8, .6], [.2, .1, .8, .6]])}
+    picked, counts = qualitative.select(ga, ecbm, 3, ecbm["pred_c"][0])
+    assert picked == {"A": [(0, 1)], "B": [(1, 1)], "C": [(2, 2)], "D": [(3, 2)]}, picked
+    assert counts == {"A": 1, "B": 1, "C": 1, "D": 1}, counts
+    # kind A needs the verified groups to be right in ECBM's own prediction already
+    wrong_before = ecbm["pred_c"][0].copy()
+    wrong_before[0, 0] = 0
+    assert qualitative.select(ga, ecbm, 3, wrong_before)[0]["A"] == []
+    names = ["has_eye_color::black", "has_bill_shape::dagger", "has_bill_shape::hooked", "Smiling"]
+    assert qualitative.group_value(names, [0], [1, 0, 0, 0]) == "black"
+    assert qualitative.group_value(names, [0], [0, 0, 0, 0]) == "not black"
+    assert qualitative.group_value(names, [1, 2], [0, 1, 1, 0]) == "dagger/hooked"
+    assert qualitative.group_value(names, [1, 2], [0, 0, 0, 0]) == "none"
+    assert qualitative.group_value(names, [3], [0, 0, 0, 1]) == "yes"
+    assert qualitative.group_name(names, [1, 2]) == "has_bill_shape"
 
 
 # ------------------------------------------------------------------------------------------------ 10 jobs, compat
@@ -524,8 +843,32 @@ def jobs_config_and_plan():
         123, 300, "ga", None)
     plan, makespan = run_stage.lpt_plan(jobs.STAGES["2"], 4)
     assert len(plan) == 8 and makespan < sum(j.est_hours for j in jobs.STAGES["2"])
+    # stage 3a on 2 GPUs: ECBM_clean_targets alone on one GPU, the 8 CelebA jobs on the other, about 7.1 h
+    plan, makespan = run_stage.lpt_plan(jobs.STAGES["3a"], jobs.STAGE_GPUS["3a"])
+    assert len(plan) == 9 and makespan < 7.2, makespan
+    assert {gpu for job, gpu, _, _ in plan if job.dataset == "celeba"} == {1}
+    assert {(j.dataset, j.variant) for j in jobs.STAGES["3b"]} == {("cub", "ecbm"), ("cub", "ga_unit_gate"),
+                                                                   ("cub", "ga_base_only")}
+    # stage 3c: the two CUB ablations at seeds 123 / 2026, one job per GPU on the default 4 GPUs, about 4.9 h
+    assert sorted(j.name for j in jobs.STAGES["3c"]) == ["cub_ga_base_only_s123", "cub_ga_base_only_s2026",
+                                                         "cub_ga_unit_gate_s123", "cub_ga_unit_gate_s2026"]
+    assert "3c" not in jobs.STAGE_GPUS and set(jobs.STAGES["3c"]) <= {jobs.get(n) for n in jobs.TRAINED}
+    plan, makespan = run_stage.lpt_plan(jobs.STAGES["3c"], 4)
+    assert len({gpu for _, gpu, _, _ in plan}) == 4 and makespan < 5.0, makespan
     smoke = jobs.get("smoke_cub_ga")
     assert smoke.epochs == (2, 3)
+    # scoring stage "test": ECBM one task per variant, GA one task for all its variants, the bench jobs timed
+    import score_stage
+    tasks = jobs.score_tasks("test")
+    ecbm_tasks = [t for t in tasks if t.job.kind == "ecbm" and t.variants != ("bench",)]
+    assert all(len(t.variants) == 1 for t in ecbm_tasks)
+    assert {t.job.name for t in tasks if t.variants == ("bench",)} == set(jobs.SCORE_STAGES["test"]["bench"])
+    assert {t.job.name for t in tasks if t.variants != ("bench",)} == set(jobs.TRAINED)
+    assert jobs.SCORE_STAGES["test"]["split"] == "test" and jobs.STAGE_GPUS["test"] == 2
+    plan, makespan = score_stage.lpt_slots(tasks, 4)
+    assert len(plan) == len(tasks) and makespan >= max(t.hours for t in tasks)
+    command = score_stage.command(ecbm_tasks[0], Path("/w"), "test")
+    assert "--separate" in command and command[command.index("--splits") + 1] == "test"
 
 
 @test
@@ -572,12 +915,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--official", required=True, help="clean clone of xmed-lab/ECBM at d38c43a")
     parser.add_argument("--keep", action="store_true", help="keep the temporary folder")
+    parser.add_argument("--skip", nargs="*", default=[],
+                        help="checks to skip (Kaggle: scoring_protocol needs the Kaggle score notebook of cub/)")
     options = parser.parse_args()
     import warnings
     warnings.filterwarnings("ignore")
     setup(Path(options.official).resolve())
     failed = 0
+    unknown = set(options.skip) - {fn.__name__ for fn in TESTS}
+    assert not unknown, f"unknown checks: {sorted(unknown)}"
     for fn in TESTS:
+        if fn.__name__ in options.skip:
+            print(f"SKIP  {fn.__name__}")
+            continue
         try:
             fn()
             print(f"OK    {fn.__name__}")
@@ -587,5 +937,6 @@ if __name__ == "__main__":
             traceback.print_exc()
     if not options.keep:
         shutil.rmtree(WORK, ignore_errors=True)
-    print(f"{len(TESTS) - failed}/{len(TESTS)} checks passed")
+    ran = len(TESTS) - len(options.skip)
+    print(f"{ran - failed}/{ran} checks passed" + (f" ({len(options.skip)} skipped)" if options.skip else ""))
     sys.exit(1 if failed else 0)

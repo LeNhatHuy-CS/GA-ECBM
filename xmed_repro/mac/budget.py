@@ -1,7 +1,11 @@
 """Budget of the Vast.ai rentals: at most BUDGET USD in total (default 30). Mac only, used by mac/vast.sh; it reads
 jobs.py for the estimates and touches nothing of the reproduction code.
 
-  python budget.py check STAGE PRICE N_GPUS                 exit 1 if spent + estimate of the stage > budget
+  python budget.py check STAGE PRICE N_GPUS [CREDIT]        exit 1 if spent + estimate of the stage > budget, or if
+                                                            the Vast credit is below the estimate (Vast stops the
+                                                            instance when the credit runs out, mid-stage;
+                                                            ALLOW_LOW_CREDIT=1 rents anyway). PER_GPU=N also prints
+                                                            the time with N tasks per GPU (scoring stages)
   python budget.py open STAGE OFFER PRICE N_GPUS INSTANCE CREDIT   a rental starts (vast.sh create)
   python budget.py close INSTANCE CREDIT                    it ends (vast.sh destroy): hours x price, credit spent
   python budget.py show                                     every rental, total spent, what is left
@@ -33,11 +37,12 @@ def save(rows):
     LEDGER.write_text(json.dumps(rows, indent=2))
 
 
-def makespan(stage, n_gpus):
-    """Longest-first assignment, as run_stage.lpt_plan."""
-    free = [0.0] * n_gpus
-    for job in sorted(jobs.STAGES[stage], key=lambda j: -j.est_hours):
-        free[free.index(min(free))] += job.est_hours
+def makespan(stage, n_gpus, per_gpu=1):
+    """Longest-first assignment, as run_stage.lpt_plan (per_gpu > 1: as score_stage.lpt_slots, assuming tasks that share
+    a GPU do not slow each other down)."""
+    free = [0.0] * (n_gpus * per_gpu)
+    for hours in sorted(jobs.stage_hours(stage), reverse=True):     # training jobs or scoring tasks
+        free[free.index(min(free))] += hours
     return max(free)
 
 
@@ -58,14 +63,24 @@ def credit(value):
         return None
 
 
-def check(stage, price, n_gpus):
+def check(stage, price, n_gpus, credit_now=None):
+    """The estimate is the upper one: one task per GPU at a time (sharing a GPU can only make the stage shorter)."""
     rows = load()
     hours = makespan(stage, n_gpus) + jobs.SETUP_HOURS
     estimate, already = hours * price, spent(rows)
     print(f"stage {stage}: about {hours:.1f} h x {price:.3f} USD/h = {estimate:.2f} USD (estimate); "
           f"spent so far {already:.2f}; budget {BUDGET:.2f} -> after this stage {BUDGET - already - estimate:.2f} left")
+    per_gpu = int(os.environ.get("PER_GPU", 1))
+    if per_gpu > 1:
+        shared = makespan(stage, n_gpus, per_gpu) + jobs.SETUP_HOURS
+        print(f"  with {per_gpu} tasks per GPU: about {shared:.1f} h = {shared * price:.2f} USD, if sharing a GPU does not "
+              f"slow the tasks down (check the progress lines in the first 30 min)")
     if already + estimate > BUDGET:
         print("OVER BUDGET: not renting (cheaper offer, fewer jobs, or BUDGET=... after agreeing)")
+        return 1
+    if credit_now is not None and credit_now < estimate and os.environ.get("ALLOW_LOW_CREDIT") != "1":
+        print(f"LOW CREDIT: {credit_now:.2f} USD on Vast < {estimate:.2f} USD estimated; Vast stops the instance when the "
+              f"credit runs out, in the middle of the stage. Top up first (or ALLOW_LOW_CREDIT=1)")
         return 1
     return 0
 
@@ -87,7 +102,7 @@ def show():
 def main(argv):
     command, args = argv[0], argv[1:]
     if command == "check":
-        return check(args[0], float(args[1]), int(args[2]))
+        return check(args[0], float(args[1]), int(args[2]), credit(args[3]) if len(args) > 3 else None)
     if command == "open":
         stage, offer, price, n_gpus, instance, before = args
         rows = load()

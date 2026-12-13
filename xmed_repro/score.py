@@ -1,6 +1,6 @@
 """Score one trained job: accuracy without intervention and the paired intervention curve (validation by default).
 
-Usage: python score.py JOB [--work /workspace] [--variants a,b] [--limit N] [--splits val]
+Usage: python score.py JOB [--work /workspace] [--variants a,b] [--limit N] [--splits val] [--separate]
 The test split is scored only with ALLOW_TEST_SCORING=1, set by hand after the explicit approval for test scoring.
 
 Both models are scored on the same cases and the same verified-concept subsets (protocol of the Kaggle score
@@ -20,11 +20,15 @@ notebooks, cub/notebooks/seed*/ga_ecbm_cub*_score_kaggle.ipynb, extended to Cele
     posterior   marginal p(y | x, c_S) and p(c_k | x, c_S), image weight w(k) learned;
     map         joint MAP decision over (y, c);
     gate_off    posterior with w(k) = 1 for every k.
-- metrics: class accuracy, concept accuracy, overall concept accuracy (all concepts right), accuracy of the unverified
-  concepts, harm rate (right before, wrong after), help rate, intervention AUC (trapezoid of the mean class accuracy
-  over the verified ratio, divided by the ratio range).
+- metrics: class accuracy and Macro F1, concept accuracy and Macro F1 (macro_f1.py), overall concept accuracy (all
+  concepts right), accuracy of the unverified concepts, harm rate (right before, wrong after), help rate, intervention
+  AUC (trapezoid of the mean class accuracy over the verified ratio, divided by the ratio range).
+- progress: while a variant runs, a line "j/S subsets done ..., about M min left" at most once a minute (ECBM on CUB
+  takes hours per variant; the speed of a shared GPU can be read after the first subsets).
 Writes runs/<job>/score_<split>.json (merged with earlier variants) and runs/<job>/cases_<split>_<variant>.npz
-(per case and subset: predicted label, p(true label), packed predicted concepts).
+(per case and subset: predicted label, p(true label), packed predicted concepts). GA-ECBM also writes
+runs/<job>/energies_<split>.npz: E_class [N, C], E_concept [N, K, 2], theta, b_y, w(k) and the concept groups, from
+which the posterior of every subset can be recomputed and split into image and per-concept terms.
 """
 import argparse
 import itertools
@@ -41,6 +45,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import jobs  # noqa: E402
+from macro_f1 import class_f1_macro, concept_f1_macro  # noqa: E402
 from repro_variants import expand  # noqa: E402
 from run_job import celeba_needs_md5_skip, paths  # noqa: E402
 
@@ -233,23 +238,31 @@ def summarize(probs_y, probs_c, labels, concepts, mask=None):
     pred_c = (probs_c > 0.5).long()
     correct_c = pred_c == concepts
     out = {"class_accuracy": float((pred_y == labels).float().mean()),
+           "class_f1_macro": class_f1_macro(labels.numpy(), pred_y.numpy()),
            "concept_accuracy": float(correct_c.float().mean()),
+           "concept_f1_macro": concept_f1_macro(concepts.numpy(), pred_c.numpy()),
            "overall_concept_accuracy": float(correct_c.all(1).float().mean())}
     if mask is not None and (~mask).any():
         out["unverified_concept_accuracy"] = float(correct_c[~mask].float().mean())
     return out, pred_y, pred_c
 
 
-def evaluate(predict, plan, group_of, labels, concepts):
-    """Run `predict(mask, k)` on every subset of the plan; returns (result dict, per-case arrays)."""
+def evaluate(predict, plan, group_of, labels, concepts, progress=None, every=60.0):
+    """Run `predict(mask, k)` on every subset of the plan; returns (result dict, per-case arrays).
+    progress: called with a line "j/S subsets done ..." at most every `every` seconds."""
     import torch
-    started = time.time()
+    started = last = time.time()
     probs_y, probs_c, steps = predict(None, 0)
     base, base_pred, base_c = summarize(probs_y, probs_c, labels, concepts)
     base_correct = base_pred == labels
     rows, cases = [], {"pred_y": [], "p_true": [], "pred_c": []}
     all_steps = list(steps or [])
-    for ratio, groups in plan:
+    for done, (ratio, groups) in enumerate(plan, 1):
+        if progress and done > 1 and time.time() - last >= every:
+            last = time.time()
+            minutes = (last - started) / 60                       # round 1 + the first done - 1 subsets
+            progress(f"{done - 1}/{len(plan)} subsets done after {minutes:.1f} min, "
+                     f"about {minutes / (done - 1) * (len(plan) - done + 1):.0f} min left")
         if groups:
             mask = torch.isin(group_of, torch.tensor(groups)).expand(len(labels), -1)
             probs_y_i, probs_c_i, steps_i = predict(mask, len(groups))
@@ -283,7 +296,13 @@ def evaluate(predict, plan, group_of, labels, concepts):
     return result, {k: np.stack(v) for k, v in cases.items()}
 
 
-def score(job, work, splits=("val",), variants=None, limit=None, log=print):
+def score(job, work, splits=("val",), variants=None, limit=None, log=print, separate=False):
+    """Score `job` on each split; returns the last report.
+
+    separate=False: every variant goes into runs/<job>/score_<split>.json (merged with the variants already there).
+    separate=True:  each variant gets its own runs/<job>/score_<split>_<variant>.json, so that several processes can
+                    score the variants of one job at the same time without writing the same file (score_stage.py).
+    """
     import torch
     if "test" in splits and os.environ.get("ALLOW_TEST_SCORING") != "1":
         raise SystemExit("test split: set ALLOW_TEST_SCORING=1, only after the explicit approval for test scoring")
@@ -313,7 +332,7 @@ def score(job, work, splits=("val",), variants=None, limit=None, log=print):
         started = time.time()
         inputs, labels, concepts = collect(model, loaders[split], job.dataset, job.kind, device, limit)
         out_file = run_dir / f"score_{split}.json"
-        report = json.loads(out_file.read_text()) if out_file.exists() else {}
+        report = json.loads(out_file.read_text()) if out_file.exists() and not separate else {}
         if report.get("checkpoint_epochs") not in (None, epochs) or report.get("n_cases") not in (None, len(labels)):
             report = {}                                        # older checkpoint or other limit: start again
         report.update({"job": job.name, "dataset": job.dataset, "variant": job.variant, "seed": job.seed,
@@ -325,6 +344,15 @@ def score(job, work, splits=("val",), variants=None, limit=None, log=print):
             report["direct_energy"] = {"class_accuracy": float((e_class.argmin(1) == labels).float().mean()),
                                        "concept_accuracy": float((e_concept.argmin(2) == concepts).float().mean())}
             report["gate"] = model.gate(torch.arange(len(groups) + 1, device=device)).detach().cpu().tolist()
+            # per-case energies and the additive table: the GA score splits into the image term, b_y and one term per
+            # concept, so single cases can be explained afterwards without running the network again
+            np.savez_compressed(run_dir / f"energies_{split}.npz", e_class=e_class.numpy().astype(np.float32),
+                                e_concept=e_concept.numpy().astype(np.float32), labels=labels.numpy().astype(np.int16),
+                                concepts=np.packbits(concepts.numpy().astype(np.uint8), axis=1), n_concepts=args.cpt_size,
+                                theta=model.theta.detach().cpu().numpy().astype(np.float32),
+                                label_bias=model.label_bias.detach().cpu().numpy().astype(np.float32),
+                                gate=np.array(report["gate"], dtype=np.float32),
+                                groups=json.dumps([[int(i) for i in g] for g in groups]))
         else:
             pred_y, pred_c = [], []
             with torch.no_grad():                              # energies read directly, in chunks ([B, C, hid] is large)
@@ -345,7 +373,8 @@ def score(job, work, splits=("val",), variants=None, limit=None, log=print):
             else:
                 predict = ecbm_predictor(model.energy_model, inputs[0], concepts, device, chunk, ROUND2[name],
                                          first_round)
-            result, cases = evaluate(predict, plan, group_of, labels, concepts)
+            result, cases = evaluate(predict, plan, group_of, labels, concepts,
+                                     progress=lambda line, name=name: log(f"{job.name} {split} {name}: {line}"))
             report["variants"][name] = result
             np.savez_compressed(run_dir / f"cases_{split}_{name}.npz", labels=labels.numpy().astype(np.int16),
                                 concepts=np.packbits(concepts.numpy().astype(np.uint8), axis=1),
@@ -356,7 +385,11 @@ def score(job, work, splits=("val",), variants=None, limit=None, log=print):
                 f"overall {u['overall_concept_accuracy']:.4f} | intervention AUC {result['intervention_auc']:.4f} | "
                 f"{result['seconds'] / 60:.1f} min")
             report["minutes"] = (time.time() - started) / 60
-            out_file.write_text(json.dumps(report, indent=2))   # after every variant: a crash keeps the others
+            if separate:                                        # this variant only, in its own file
+                single = {**report, "variants": {name: result}}
+                (run_dir / f"score_{split}_{name}.json").write_text(json.dumps(single, indent=2))
+            else:
+                out_file.write_text(json.dumps(report, indent=2))   # after every variant: a crash keeps the others
     return report
 
 
@@ -370,6 +403,15 @@ def scored(job, work, split="val"):
             and all(v in report.get("variants", {}) for v in job.variants_to_score))
 
 
+def scored_variant(job, work, split, variant):
+    """True if score_<split>_<variant>.json (separate=True) holds a full scoring (no case limit) of `variant`."""
+    out_file = paths(work)["runs"] / job.name / f"score_{split}_{variant}.json"
+    if not out_file.exists():
+        return False
+    report = json.loads(out_file.read_text())
+    return report.get("limit") is None and variant in report.get("variants", {})
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("job")
@@ -377,7 +419,9 @@ if __name__ == "__main__":
     parser.add_argument("--variants", help="comma-separated; default: all variants of the model kind")
     parser.add_argument("--limit", type=int, help="score only the first N cases (default: the job's score_limit)")
     parser.add_argument("--splits", default="val", help="comma-separated: val, test (test needs ALLOW_TEST_SCORING=1)")
+    parser.add_argument("--separate", action="store_true",
+                        help="write each variant to score_<split>_<variant>.json (parallel scoring of one job)")
     options = parser.parse_args()
     selected = jobs.get(options.job)
     score(selected, options.work, options.splits.split(","), options.variants and options.variants.split(","),
-          options.limit if options.limit is not None else selected.score_limit)
+          options.limit if options.limit is not None else selected.score_limit, separate=options.separate)

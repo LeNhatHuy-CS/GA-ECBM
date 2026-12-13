@@ -13,6 +13,20 @@ same parameters and the same losses as cub/ga_ecbm.py):
 - gate init per dataset: CUB -3.1 (w(28) = 0.29, as before), CelebA -1.4 (w(6) = 0.27, same rule);
 - the switches of repro_variants.py turn parts off for the ablations;
 - map_decode: joint MAP decision, used by score.py as an inference-only variant.
+
+Round-7 switches (training recipe chosen on Derm7pt dx5 in 12/2026, "ga_r7"; all off by default, so every earlier
+variant computes exactly what it computed before):
+- concept_nll_sum:     concept NLL of the posterior summed over the concepts (the scale of the official L_xc, which
+                       is also a sum over concepts) instead of the mean;
+- clean_xc:            L_xc on the clean concepts (the official CUB code writes the cy_augment perturbation into the
+                       batch, so the official L_xc sees perturbed concepts; on CelebA the two are the same);
+- concept_nll_head:    concept NLL computed with theta, b_y and E_class detached (same value; only E_concept trains);
+- concept_nll_notrunk: the E_concept of that NLL is recomputed from the detached backbone embedding with the same
+                       dropout masks, so the concept NLL trains the concept head only, not the backbone (needs
+                       concept_nll_head).
+- concept_nll_group:   (round 7g, 06/12/2026) concept NLL averaged inside each intervention group, then summed over
+                       the groups: one unit per group, as on Derm7pt (7 groups); CUB 28 units instead of 112, CelebA
+                       (one concept per group) the same value as concept_nll_sum. Exclusive with concept_nll_sum.
 """
 from dataclasses import dataclass
 
@@ -32,12 +46,22 @@ class GASwitches:
     loss_int: bool = True
     loss_mono: bool = True
     gate_init: float = None         # None: GATE_INIT of the dataset
+    concept_nll_sum: bool = False   # round 7 (see the module docstring)
+    clean_xc: bool = False
+    concept_nll_head: bool = False
+    concept_nll_notrunk: bool = False
+    concept_nll_group: bool = False
 
     @classmethod
     def from_args(cls, args):
         return cls(gate=getattr(args, "ga_gate", "learned"), loss_post=bool(getattr(args, "ga_loss_post", True)),
                    loss_int=bool(getattr(args, "ga_loss_int", True)), loss_mono=bool(getattr(args, "ga_loss_mono", True)),
-                   gate_init=getattr(args, "ga_gate_init", None))
+                   gate_init=getattr(args, "ga_gate_init", None),
+                   concept_nll_sum=bool(getattr(args, "ga_concept_nll_sum", False)),
+                   clean_xc=bool(getattr(args, "ga_clean_xc", False)),
+                   concept_nll_head=bool(getattr(args, "ga_concept_nll_head", False)),
+                   concept_nll_notrunk=bool(getattr(args, "ga_concept_nll_notrunk", False)),
+                   concept_nll_group=bool(getattr(args, "ga_concept_nll_group", False)))
 
 
 def concept_groups(dataset, cpt_size):
@@ -56,6 +80,10 @@ class GAECBM(ECBM):
         super().__init__(args, emb_size=emb_size, cpt_size=cpt_size, hid_size=hid_size, n_classes=n_classes)
         self.switches = switches or GASwitches.from_args(args)
         assert self.switches.gate in ("learned", "frozen", "unit"), self.switches.gate
+        assert self.switches.concept_nll_head or not self.switches.concept_nll_notrunk, \
+            "concept_nll_notrunk needs concept_nll_head (as on Derm7pt)"
+        assert not (self.switches.concept_nll_sum and self.switches.concept_nll_group), \
+            "concept_nll_sum and concept_nll_group are exclusive"
         self.groups = concept_groups(args.dataset, cpt_size)
         self.n_groups = len(self.groups)
         init = self.switches.gate_init
@@ -70,12 +98,32 @@ class GAECBM(ECBM):
         for g, indices in enumerate(self.groups):
             group_of[indices] = g
         self.register_buffer("group_of", group_of, persistent=False)
+        # 1 / size of the concept's group: summing NLL * weight over concepts = sum over groups of the group mean
+        group_weight = torch.zeros(cpt_size)
+        for indices in self.groups:
+            group_weight[indices] = 1.0 / len(indices)
+        self.register_buffer("group_weight", group_weight, persistent=False)
 
-    def energies(self, images):
-        """Official E_class [B, C] and E_concept [B, K, 2]; E_concept[..., s] is the energy of state s."""
+    def energies(self, images, notrunk_copy=False):
+        """Official E_class [B, C] and E_concept [B, K, 2]; E_concept[..., s] is the energy of state s.
+
+        notrunk_copy (round 7): also return E_concept recomputed by the head on the detached embedding, with the random
+        state of the main pass (same dropout masks, so the same values); fork_rng then puts the random state back to
+        where the main pass left it, so every later random draw is unchanged.
+        """
         emb = self.backbone(images)
+        if not notrunk_copy:
+            e_class, _, e_concept = self.energy_model(emb, None, True, use_cy=False)
+            return e_class, e_concept
+        cpu_state = torch.get_rng_state()
+        cuda_state = torch.cuda.get_rng_state(emb.device) if emb.is_cuda else None
         e_class, _, e_concept = self.energy_model(emb, None, True, use_cy=False)
-        return e_class, e_concept
+        with torch.random.fork_rng(devices=[emb.device.index] if emb.is_cuda else []):
+            torch.set_rng_state(cpu_state)
+            if cuda_state is not None:
+                torch.cuda.set_rng_state(cuda_state, emb.device)
+            _, _, e_concept_detached_trunk = self.energy_model(emb.detach(), None, True, use_cy=False)
+        return e_class, e_concept, e_concept_detached_trunk
 
     def gate(self, verified_groups):
         """w(k) for a tensor of group counts k."""
@@ -110,6 +158,15 @@ class GAECBM(ECBM):
         log_p_y = (-weight * e_class + self.label_bias[None] + per_concept.sum(-1)).log_softmax(-1)
         return log_p_y, (log_p_y.exp()[:, :, None] * p1_given_y).sum(1)
 
+    def concept_posterior_head_only(self, e_class, e_concept):
+        """Round 7: p(c_k = 1 | x) as in posterior(), with theta, b_y and E_class detached: same value, gradient only
+        into E_concept (also through p(y | x))."""
+        t1 = -e_concept.float()[..., 1][:, None, :] + self.theta.detach()[None]
+        t0 = (-e_concept.float()[..., 0])[:, None, :].expand_as(t1)
+        log_p_y = (-e_class.float().detach() + self.label_bias.detach()[None]
+                   + torch.logaddexp(t0, t1).sum(-1)).log_softmax(-1)
+        return (log_p_y.exp()[:, :, None] * torch.sigmoid(t1 - t0)).sum(1)
+
     def map_decode(self, e_class, e_concept, mask=None, values=None, class_weight=None):
         """Joint MAP: argmax over (y, c) of p(y, c | x, c_S). Returns labels [B] and concepts [B, K] (int64)."""
         e_class = e_class.float()
@@ -137,12 +194,16 @@ def ga_losses(model, loss_label, loss_concept, images, labels, concepts, weights
     switches = model.switches
     clean = concepts.clone()
     head = model.energy_model
-    e_class, e_concept = model.energies(images)
+    if switches.concept_nll_notrunk:
+        e_class, e_concept, e_concept_nll = model.energies(images, notrunk_copy=True)
+    else:
+        e_class, e_concept = model.energies(images)
+        e_concept_nll = e_concept
     perturbed = head.cy_augment(c_gt=concepts.unsqueeze(-1), permute_ratio=head.cy_concept_perturb_prob,
                                 permute_prob=head.cy_sample_perturb_prob).squeeze(-1)
     loss_xy = loss_label(e_class, labels)
     loss_cy = loss_label(-model.global_score(perturbed), labels)       # EBMLoss_label takes energies
-    loss_xc = loss_concept(e_concept, concepts)
+    loss_xc = loss_concept(e_concept, clean if switches.clean_xc else concepts)   # round 7: clean targets
     w_xy, w_xc, w_cy = weights
     base = w_xy * loss_xy + w_xc * loss_xc + w_cy * loss_cy
 
@@ -153,7 +214,13 @@ def ga_losses(model, loss_label, loss_concept, images, labels, concepts, weights
         log_p_y, p_c = model.posterior(e_class, e_concept)
         joint = zero
         if switches.loss_post:
-            joint = F.nll_loss(log_p_y, labels) + F.binary_cross_entropy(p_c.clamp(1e-6, 1 - 1e-6), clean.float())
+            p_for_nll = model.concept_posterior_head_only(e_class, e_concept_nll) if switches.concept_nll_head else p_c
+            concept_nll = F.binary_cross_entropy(p_for_nll.clamp(1e-6, 1 - 1e-6), clean.float(), reduction="none")
+            if switches.concept_nll_group:
+                concept_nll = (concept_nll * model.group_weight).sum(1).mean()
+            else:
+                concept_nll = concept_nll.sum(1).mean() if switches.concept_nll_sum else concept_nll.mean()
+            joint = F.nll_loss(log_p_y, labels) + concept_nll
         loss_int, mono = zero, zero
         if switches.loss_int:
             groups = torch.rand(count, n_groups, device=images.device) < torch.rand(count, 1, device=images.device)

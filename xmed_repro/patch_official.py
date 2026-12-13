@@ -20,6 +20,7 @@ being patched halfway. The model code (networks/, loss.py, LitModel.py, Gradient
 | configs/celeba_inference.json | "cuda:2" -> "cuda:0" | only GPU visible to a job |
 """
 import argparse
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -85,7 +86,10 @@ def git(repo, *args):
 def patch(repo, reset=False):
     repo = Path(repo)
     head = git(repo, "rev-parse", "HEAD").strip()
-    assert head == OFFICIAL_COMMIT, f"{repo} is at {head}, expected {OFFICIAL_COMMIT}"
+    # Kaggle notebooks write the official files themselves (no clone), check every file against the blob of d38c43a,
+    # commit them locally and pass that local commit here
+    expected = os.environ.get("ECBM_VERIFIED_COMMIT", OFFICIAL_COMMIT)
+    assert head == expected, f"{repo} is at {head}, expected {expected}"
     if reset:
         git(repo, "checkout", "--force", "--", ".")
         for name in OVERLAY_FILES:
