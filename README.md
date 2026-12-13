@@ -82,16 +82,21 @@ package versions in [`requirements.txt`](requirements.txt) (`results/runs/versio
 
 ```bash
 git clone https://github.com/LeNhatHuy-CS/GA-ECBM.git && cd GA-ECBM
+python3.11 -m venv .venv && source .venv/bin/activate  # Python 3.10-3.12
 python -m pip install "pip<24.1"                       # newer pip rejects the metadata of pytorch-lightning 1.6.4
-pip install torch==2.5.1 torchvision==0.20.1
+pip install torch==2.5.1 torchvision==0.20.1           # choose the build for your CUDA version on pytorch.org
 pip install -r requirements.txt
 pip install --no-deps pytorch-lightning==1.6.4         # as the official code; its own pins do not install on 3.11
 
-# official ECBM code at the commit used in the paper
-git clone https://github.com/xmed-lab/ECBM.git ../ECBM && git -C ../ECBM checkout d38c43a
+# working folder (any path): the official ECBM code at the commit of the paper, then the data and the runs
+export WORK=$HOME/ga_ecbm_work
+git clone https://github.com/xmed-lab/ECBM.git $WORK/ECBM && git -C $WORK/ECBM checkout d38c43a
 
-python -m pytest --official ../ECBM                    # CPU tests, about 10 s
+python -m pytest tests --official $WORK/ECBM           # CPU tests, about 10-30 s
 ```
+
+Run every command from the repository root, with `WORK` set as above. `ECBM_OFFICIAL=$WORK/ECBM python -m pytest`
+also works; without the clone, the 12 tests that need it are skipped.
 
 The tests copy and patch the clone in a temporary folder, replace the ResNet-101 backbone by a tiny layer, and check
 the patch, the closed-form posterior against brute-force enumeration, equality with the Kaggle implementation, each
@@ -106,9 +111,12 @@ run on a fake CelebA folder, and the bookkeeping of the scoring stage.
 pip install matplotlib pillow
 python -m ga_ecbm.analysis.result_tables          # results/test_tables.md
 python -m ga_ecbm.analysis.paper_figures          # paper/figures/{curves,harm_help,ablation,speed_gate}.pdf, results/paper_numbers.json
-python -m ga_ecbm.analysis.paper_cases --bundle BUNDLE   # paper/figures/cases.pdf, results/paper_cases.json (needs CUB images)
 python -m ga_ecbm.analysis.collect --split test   # per-run table and the criteria fixed before the runs
+python -m ga_ecbm.analysis.paper_cases --bundle $WORK    # paper/figures/cases.pdf, results/paper_cases.json
 ```
+
+`paper_cases` draws CUB images and reads class and concept names, so it needs the official clone and the data
+prepared as in the next section (`$WORK/ECBM`, `$WORK/data`); the other commands need only this repository.
 
 `results/runs/<job>/` holds, for every trained job, `score_test_<variant>.json` and `score_val.json` (accuracy
 without intervention, the intervention curve, harm and help per subset), `cases_<split>_<variant>.npz` (predictions per
@@ -124,16 +132,25 @@ CUB 299 px batch 64, CelebA 64 px batch 512, last-epoch checkpoint; seeds 42, 12
 `main.py` with `repro_variant` set, run by `ga_ecbm.pipeline.run_job`:
 
 ```bash
-export PYTHONPATH=$PWD
-python -m ga_ecbm.official.patch --repo ../ECBM --reset                     # edits listed in the module docstring
-python -m ga_ecbm.datasets.prepare_cub --data /data --repo ../ECBM
-python -m ga_ecbm.datasets.prepare_celeba --zip celeba-dataset.zip --out /data/celeba_root --repo ../ECBM
-python -m ga_ecbm.pipeline.jobs                                            # stages, jobs, estimated hours
-python -m ga_ecbm.pipeline.run_stage 2 --work /workspace                   # train a stage on all GPUs, then score val
-ALLOW_TEST_SCORING=1 python -m ga_ecbm.pipeline.score_stage test --work /workspace   # test split, from the weights
+# official code and data, once
+python -m ga_ecbm.official.patch --repo $WORK/ECBM --reset                       # edits listed in the module docstring
+python -m ga_ecbm.datasets.prepare_cub --data $WORK/data --repo $WORK/ECBM       # downloads CUB (~1.2 GB, CodaLab)
+pip install kaggle                                                               # CelebA: Kaggle account + API token
+kaggle datasets download -d jessicali9530/celeba-dataset -p $WORK                # ~1.4 GB
+python -m ga_ecbm.datasets.prepare_celeba --zip $WORK/celeba-dataset.zip --out $WORK/data/celeba_root --repo $WORK/ECBM
+
+# training and scoring
+python -m ga_ecbm.pipeline.jobs                                                  # stages, jobs, estimated GPU hours
+python -m ga_ecbm.pipeline.run_stage 1 --work $WORK                              # smoke test (1-3 epochs per job)
+python -m ga_ecbm.pipeline.run_stage 2 --work $WORK                              # train a stage on all GPUs, then score val
+python -m ga_ecbm.pipeline.status --work $WORK                                   # epochs, s/epoch, last validation numbers
+ALLOW_TEST_SCORING=1 python -m ga_ecbm.pipeline.score_stage test --work $WORK    # test split, from the trained weights
+python -m ga_ecbm.analysis.collect --runs $WORK/runs --split test
 ```
 
-`--work` is laid out as in `ga_ecbm/pipeline/workspace.py` (`ECBM/`, `data/`, `runs/`). Stages: 1 smoke test; 2
+`$WORK` is laid out as in `ga_ecbm/pipeline/workspace.py`: `ECBM/` (patched clone), `data/CUB/`,
+`data/celeba_root/`, `runs/<job>/`. The ResNet-101 ImageNet weights are downloaded by torchvision on first use. A CUB
+job takes about 5-7 h on one RTX 3090 (`python -m ga_ecbm.pipeline.jobs` lists the estimates). Stages: 1 smoke test; 2
 GA-ECBM × 3 seeds and ECBM seed 42 on both datasets; 3a–3c ECBM seeds 123 / 2026, the ablations and ECBM clean
 targets; `test` scores every trained job on the test split (scoring only, with `ALLOW_TEST_SCORING=1`). The test split
 was scored once, after the validation runs, with the criteria fixed before.

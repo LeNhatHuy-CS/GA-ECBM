@@ -1,4 +1,5 @@
-# datasets, bundles, checkpoints and caches
+# environments, datasets, bundles, checkpoints and caches
+.venv/
 CUB_200_2011/
 celeba_root/
 vast_bundle/

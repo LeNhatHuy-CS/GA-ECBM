@@ -1,7 +1,9 @@
 """Shared fixtures of the CPU tests (no training, no download, no GPU).
 
-Most tests need a clean clone of the official code: pytest --official PATH (or ECBM_OFFICIAL=PATH), where PATH is
-xmed-lab/ECBM at commit d38c43a. The clone is copied to a temporary folder and patched there; the ResNet-101 backbone
+Most tests need a clone of the official code, xmed-lab/ECBM at commit d38c43a:
+  python -m pytest tests --official PATH      or      ECBM_OFFICIAL=PATH python -m pytest
+(give the tests folder with --official PATH: otherwise pytest takes PATH for a test path and does not read the
+project's configuration). The clone is copied to a temporary folder and patched there; the ResNet-101 backbone
 is replaced by a tiny linear layer and Tensor.cuda() by a no-op, so the official model code runs unchanged on small
 random inputs. Without a clone those tests are skipped.
 """
