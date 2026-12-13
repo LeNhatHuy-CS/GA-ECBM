@@ -9,7 +9,7 @@ Ton Duc Thang University; University of Management and Technology Ho Chi Minh Ci
 *Under submission.* The paper source is in [`paper/`](paper) ([`paper/main.pdf`](paper/main.pdf)).
 
 <p align="center">
-<img src="figures/overview.png" alt="GA-ECBM inference and intervention" width="95%"/>
+<img src="figures/ga_ecbm_overview.png" alt="GA-ECBM inference and intervention" width="95%"/>
 </p>
 
 Concept bottleneck models let users correct predicted concepts, but a correction can turn a correct prediction wrong.
