@@ -1,11 +1,12 @@
 """Fallible verifier (results/noise/PLAN.md): GA-ECBM and ECBM when a fraction of the verified groups is answered wrongly.
 
 Usage: python -m ga_ecbm.analysis.noise_tables [--split test] [--base results/runs] [--noisy results/noise/runs]
-                                               [--out results/noise]
+                                               [--out results/noise] [--figure paper/figures/noise.pdf] [--lang vi]
 Reads, for every run of the three seeds, the scoring without noise (rate 0: score_<split>_<variant>.json or the
 merged score_<split>.json in --base) and with noise (score_<split>_noise<percent>_<variant>.json in --noisy); nothing
 is scored again. Writes noise_<split>.md (tables and the verdicts of the plan) and noise_<split>.json (every number,
-also the mean curves per verified ratio for the figure).
+also the mean curves per verified ratio), and with --figure the figure of the paper: class accuracy and harm per
+verified ratio, GA-ECBM and ECBM (official), one line style per rate (--lang vi: Vietnamese labels).
 """
 import argparse
 import json
@@ -158,12 +159,51 @@ def markdown(table, curves, wrong, verdict, split):
     return "\n".join(lines)
 
 
+def figure(curves, path, lang="en"):
+    """2 x 2: class accuracy (top) and harm (bottom) per verified ratio, CUB and CelebA; colour = model (as in the
+    other figures of the paper), line style = rate of wrong answers; means over the three seeds."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from ga_ecbm.analysis.paper_figures import MUTED, TEXTS, style      # also sets the rcParams of the paper
+    text = {k: v[1] if lang == "vi" else v[0] for k, v in TEXTS.items()} | {"ga": "GA-ECBM"}
+    models = [("ga", "#257de0", "o"), ("official", "#f47230", "s")]
+    dashes = {0.0: "-", 0.1: "--", 0.2: ":"}
+    fig, axes = plt.subplots(2, 2, figsize=(6.6, 4.0), sharex="col")
+    for col, short in enumerate(DATASETS):
+        for key, colour, marker in models:
+            for rate, curve in sorted(curves[short]["ecbm" if key == "official" else key].items()):
+                ratios = np.array([row["ratio"] for row in curve]) * 100
+                acc = np.array([row["class_accuracy"] for row in curve])
+                harm = np.array([row["harm_rate"] for row in curve]) * 100
+                kw = dict(color=colour, linestyle=dashes[rate], marker=marker, markersize=2.6, linewidth=1.3)
+                axes[0, col].plot(ratios, acc, **kw)
+                axes[1, col].plot(ratios[1:], harm[1:], **kw)
+        axes[0, col].set_title({"cub": "CUB-200-2011", "cel": "CelebA"}[short])
+        axes[1, col].set_xlabel(text["groups_pct"] if short == "cub" else text["concepts_pct"])
+        for ax in axes[:, col]:
+            style(ax)
+    axes[0, 0].set_ylabel(text["class_acc"])
+    axes[1, 0].set_ylabel(text["harm"])
+    handles = [Line2D([], [], color=c, marker=m, markersize=3, linewidth=1.3, label=text[k]) for k, c, m in models]
+    handles += [Line2D([], [], color=MUTED, linestyle=d, linewidth=1.3, label=f"$\\rho$ = {r:g}")
+                for r, d in dashes.items()]
+    fig.legend(handles=handles, frameon=False, loc="upper center", ncol=5, bbox_to_anchor=(0.5, 1.035))
+    fig.tight_layout(h_pad=0.8, w_pad=1.5, rect=(0, 0, 1, 0.97))
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--split", default="test", choices=("val", "test"))
     parser.add_argument("--base", default="results/runs", help="runs scored without noise (the paper)")
     parser.add_argument("--noisy", default="results/noise/runs", help="runs scored with noise")
     parser.add_argument("--out", default="results/noise")
+    parser.add_argument("--figure", help="also draw the figure into this PDF (e.g. paper/figures/noise.pdf)")
+    parser.add_argument("--lang", default="en", choices=("en", "vi"))
     options = parser.parse_args()
     table, curves, wrong = collect(Path(options.base), Path(options.noisy), options.split)
     verdict = verdicts(table)
@@ -176,6 +216,8 @@ def main():
          "table": {s: {k: {str(r): v for r, v in by.items()} for k, by in m.items()} for s, m in table.items()},
          "curves": {s: {k: {str(r): v for r, v in by.items()} for k, by in m.items()} for s, m in curves.items()}},
         indent=1))
+    if options.figure:
+        figure(curves, options.figure, options.lang)
     print(text)
 
 

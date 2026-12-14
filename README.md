@@ -44,6 +44,27 @@ ablations and bootstrap intervals: [`results/paper_numbers.json`](results/paper_
 <img src="figures/curves.png" alt="Class accuracy against the verified fraction" width="90%"/>
 </p>
 
+### When the user answers wrongly
+
+An analysis added after the main test results (Sect. 5.4 of the paper): the same checkpoints are scored again with a
+share ρ of the verified groups answered wrongly. Each (image, group) is wrong with probability ρ, drawn once with a fixed
+seed (`ga_ecbm.scoring.protocol.noisy_answers`); a wrong group takes the values of another test image whose values of
+that group differ (CelebA: the concept is flipped). The answers are the same for both models, every seed and every
+subset; accuracy is measured against the true labels. The criteria were written before these runs in
+[`results/noise/PLAN.md`](results/noise/PLAN.md).
+
+| Data | Model | Int. AUC, ρ = 0 / 0.1 / 0.2 | Harm (%), ρ = 0 / 0.1 / 0.2 |
+|---|---|---|---|
+| CUB | ECBM (official) | 0.891 / 0.868 / 0.836 | 1.74 / 2.93 / 5.13 |
+| CUB | GA-ECBM | **0.911 / 0.902 / 0.892** | **0.02 / 0.09 / 0.22** |
+| CelebA | ECBM (official) | 0.302 / 0.238 / 0.188 | 19.07 / 22.66 / 25.52 |
+| CelebA | GA-ECBM | **0.399 / 0.392 / 0.384** | **0.19 / 0.53 / 1.06** |
+
+GA-ECBM kept its advantage at both rates on both datasets, in all three seeds, and lost less intervention AUC than
+ECBM; its own harm still rises with ρ. The errors are random, not tied to difficult images. Every number, per seed and
+per level: [`results/noise/noise_test.md`](results/noise/noise_test.md) (validation:
+[`noise_val.md`](results/noise/noise_val.md)).
+
 ## Repository layout
 
 | path | content |
@@ -57,7 +78,7 @@ ablations and bootstrap intervals: [`results/paper_numbers.json`](results/paper_
 | [`ga_ecbm/analysis/`](ga_ecbm/analysis) | collection of scores, qualitative cases, the paper's figures, numbers and tables |
 | [`scripts/vast/`](scripts/vast) | data bundle, rental, upload, monitoring and download for Vast.ai instances |
 | [`tests/`](tests) | CPU tests (pytest): no training, no download, no GPU |
-| [`results/`](results) | scores of every run (test and validation), per-case predictions, tables and numbers of the paper |
+| [`results/`](results) | scores of every run (test and validation), per-case predictions, tables and numbers of the paper; `results/noise/`: the analysis with wrong answers |
 | [`paper/`](paper) | LaTeX source (LNCS), figures and PDF |
 | [`kaggle/`](kaggle) | earlier 100-epoch FP16 runs on Kaggle (CUB only; not reported in the paper), see [`kaggle/README.md`](kaggle/README.md) |
 
@@ -113,6 +134,7 @@ python -m ga_ecbm.analysis.result_tables          # results/test_tables.md
 python -m ga_ecbm.analysis.paper_figures          # paper/figures/{curves,harm_help,ablation,speed_gate}.pdf, results/paper_numbers.json
 python -m ga_ecbm.analysis.collect --split test   # per-run table and the criteria fixed before the runs
 python -m ga_ecbm.analysis.paper_cases --bundle $WORK    # paper/figures/cases.pdf, results/paper_cases.json
+python -m ga_ecbm.analysis.noise_tables --split test --figure paper/figures/noise.pdf   # results/noise/noise_test.{md,json}
 ```
 
 `paper_cases` draws CUB images and reads class and concept names, so it needs the official clone and the data
@@ -122,7 +144,9 @@ prepared as in the next section (`$WORK/ECBM`, `$WORK/data`); the other commands
 without intervention, the intervention curve, harm and help per subset), `cases_<split>_<variant>.npz` (predictions per
 case and subset, for the paired bootstrap), `bench_speed.json`, `job_config.json` and `train_done.json`;
 `energies_test.npz` (image energies, table, gate) is kept for the two seed-42 GA-ECBM runs used for the qualitative
-cases. Model weights are not included.
+cases. Model weights are not included. `results/noise/runs/<job>/` holds the scores with wrong answers,
+`score_<split>_noise<10|20>_<variant>.json`; their per-case files are not included (about 46 MB), but the wrong answers
+are deterministic, so scoring again reproduces them.
 
 ### Training and scoring
 
@@ -146,6 +170,8 @@ python -m ga_ecbm.pipeline.run_stage 2 --work $WORK                             
 python -m ga_ecbm.pipeline.status --work $WORK                                   # epochs, s/epoch, last validation numbers
 ALLOW_TEST_SCORING=1 python -m ga_ecbm.pipeline.score_stage test --work $WORK    # test split, from the trained weights
 python -m ga_ecbm.analysis.collect --runs $WORK/runs --split test
+python -m ga_ecbm.pipeline.score_stage noise_val --work $WORK                     # wrong answers, rho 0.1 and 0.2
+ALLOW_TEST_SCORING=1 python -m ga_ecbm.pipeline.score_stage noise_test --work $WORK
 ```
 
 `$WORK` is laid out as in `ga_ecbm/pipeline/workspace.py`: `ECBM/` (patched clone), `data/CUB/`,
@@ -153,7 +179,8 @@ python -m ga_ecbm.analysis.collect --runs $WORK/runs --split test
 job takes about 5-7 h on one RTX 3090 (`python -m ga_ecbm.pipeline.jobs` lists the estimates). Stages: 1 smoke test; 2
 GA-ECBM × 3 seeds and ECBM seed 42 on both datasets; 3a–3c ECBM seeds 123 / 2026, the ablations and ECBM clean
 targets; `test` scores every trained job on the test split (scoring only, with `ALLOW_TEST_SCORING=1`). The test split
-was scored once, after the validation runs, with the criteria fixed before.
+was scored once, after the validation runs, with the criteria fixed before; the stage `noise_test` scored it again
+later for the analysis with wrong answers, under its own criteria (`results/noise/PLAN.md`).
 
 Both models are scored on the same cases and the same verified-concept subsets: CUB 28 concept groups, ratios 0, 0.1,
 …, 1, five random subsets per ratio (47 subsets); CelebA 6 concepts, all 64 subsets.
