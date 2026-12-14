@@ -53,15 +53,18 @@ that group differ (CelebA: the concept is flipped). The answers are the same for
 subset; accuracy is measured against the true labels. The criteria were written before these runs in
 [`results/noise/PLAN.md`](results/noise/PLAN.md).
 
-| Data | Model | Int. AUC, ρ = 0 / 0.1 / 0.2 | Harm (%), ρ = 0 / 0.1 / 0.2 |
-|---|---|---|---|
-| CUB | ECBM (official) | 0.891 / 0.868 / 0.836 | 1.74 / 2.93 / 5.13 |
-| CUB | GA-ECBM | **0.911 / 0.902 / 0.892** | **0.02 / 0.09 / 0.22** |
-| CelebA | ECBM (official) | 0.302 / 0.238 / 0.188 | 19.07 / 22.66 / 25.52 |
-| CelebA | GA-ECBM | **0.399 / 0.392 / 0.384** | **0.19 / 0.53 / 1.06** |
+| Data | Model | Int. AUC | Harm (%) | Help (%) | Help − harm | All verified |
+|---|---|---|---|---|---|---|
+| CUB | ECBM (official) | 0.891 / 0.868 / 0.836 | 1.74 / 2.93 / 5.13 | **11.21** / 9.98 / 8.58 | 9.47 / 7.05 / 3.45 | 0.993 / 0.960 / 0.885 |
+| CUB | GA-ECBM | **0.911 / 0.902 / 0.892** | **0.02 / 0.09 / 0.22** | 10.96 / **10.14 / 9.18** | **10.94 / 10.05 / 8.95** | **0.999 / 0.995 / 0.984** |
+| CelebA | ECBM (official) | 0.302 / 0.238 / 0.188 | 19.07 / 22.66 / 25.52 | **14.29 / 10.28 / 7.33** | −4.78 / −12.37 / −18.19 | 0.388 / 0.243 / 0.145 |
+| CelebA | GA-ECBM | **0.399 / 0.392 / 0.384** | **0.19 / 0.53 / 1.06** | 3.49 / 2.99 / 2.61 | **3.30 / 2.46 / 1.55** | **0.438 / 0.420 / 0.402** |
 
-GA-ECBM kept its advantage at both rates on both datasets, in all three seeds, and lost less intervention AUC than
-ECBM; its own harm still rises with ρ. The errors are random, not tied to difficult images. Every number, per seed and
+Each cell: ρ = 0 / 0.1 / 0.2, mean of three seeds. Help − harm (points) is the mean change in class accuracy; All
+verified is the class accuracy with every concept group verified. GA-ECBM kept its advantage at both rates on both
+datasets, with a higher intervention AUC and lower harm in all three seeds, and lost less intervention AUC than ECBM; its
+own harm still rises with ρ. On CelebA, ECBM still corrects more wrong predictions, but turns even more correct ones
+wrong. The errors are random, not tied to difficult images. Every number, per seed and
 per level: [`results/noise/noise_test.md`](results/noise/noise_test.md) (validation:
 [`noise_val.md`](results/noise/noise_val.md)).
 

@@ -421,30 +421,40 @@ ECBM (keep-image) restores the image energies in ECBM's second round. On CUB it 
 \subsection{Wrong Answers}\label{sec:noise}
 So far every verified group took its annotated values. A user can answer wrongly, and a model that follows corrections closely may follow wrong ones too. We therefore rescored the same checkpoints on the test sets with a share $\rho\in\{0.1,0.2\}$ of the verified groups answered wrongly. For each test image and group, one uniform draw with a fixed seed decides whether the answer is wrong. A wrong answer gives the group the values it has in another test image, drawn at random among those whose values of that group differ; on CelebA, where each group is one concept, this flips the concept. The draws are the same for both models, all seeds and all subsets, and an answer that is wrong at $\rho=0.1$ is also wrong at $\rho=0.2$. On CUB, 10.0\% and 20.0\% of the (image, group) pairs were answered wrongly, which changed 3.8\% and 7.5\% of the concept values; on CelebA, 9.8\% and 19.8\%. The models receive these answers, and accuracy, harm and help are still measured against the true labels. This analysis was added after the main test results were known. Its criteria were fixed in a dated planning document before its runs: GA-ECBM keeps its advantage at a given $\rho$ if its intervention AUC is higher by at least 0.010 on average and higher in all three seeds, and its harm lower by at least 1 point on average and lower in all three seeds.
 
-GA-ECBM kept its advantage at both rates on both datasets (Table~\ref{tab:noise}, Fig.~\ref{fig:noise}). On CUB, its intervention AUC fell from 0.911 to 0.902 and 0.892, ECBM's from 0.891 to 0.868 and 0.836, so the gap grew from 0.020 to 0.034 and 0.056. ECBM's harm rose to 2.93\% and 5.13\%. At $\rho=0.2$ it grew with the number of verified groups, to 8.2\% with all groups verified, where ECBM reached a class accuracy of 0.885 and GA-ECBM 0.984. On CelebA, ECBM's intervention AUC fell from 0.302 to 0.238 and 0.188, and with all six concepts verified its accuracy (0.243 and 0.145) was below its accuracy without intervention (0.353). GA-ECBM's fell from 0.399 to 0.392 and 0.384.
+GA-ECBM kept its advantage at both rates on both datasets, with a higher intervention AUC and lower harm in all three seeds (Table~\ref{tab:noise}, Fig.~\ref{fig:noise}). On CUB, its intervention AUC fell from 0.911 to 0.902 and 0.892, ECBM's from 0.891 to 0.868 and 0.836, so the gap grew from 0.020 to 0.034 and 0.056. ECBM's harm rose to 2.93\% and 5.13\%. At $\rho=0.2$ it grew with the number of verified groups, to 8.2\% with all groups verified, where ECBM reached a class accuracy of 0.885 and GA-ECBM 0.984. On CelebA, ECBM's intervention AUC fell from 0.302 to 0.238 and 0.188, and with all six concepts verified its accuracy (0.243 and 0.145) was below its accuracy without intervention (0.353). GA-ECBM's fell from 0.399 to 0.392 and 0.384.
+
+Help and help minus harm, which equals the mean change in class accuracy over the subsets and levels, show how much each model still gains from the corrections. On CUB, GA-ECBM helped more than ECBM once answers were wrong (10.14\% and 9.18\% against 9.98\% and 8.58\%), and its help minus harm fell from 10.94 to 8.95 points, ECBM's from 9.47 to 3.45. On CelebA, ECBM still helped more (10.28\% and 7.33\% against 2.99\% and 2.61\%), but its help minus harm fell from $-4.78$ to $-12.37$ and $-18.19$ points, while GA-ECBM's stayed positive (2.46 and 1.55).
 
 GA-ECBM is not immune to wrong answers. Its harm rose to 0.09\% and 0.22\% on CUB and to 0.53\% and 1.06\% on CelebA (1.8\% with all six concepts verified at $\rho=0.2$), and its help fell, from 10.96\% to 9.18\% on CUB and from 3.49\% to 2.61\% on CelebA. This is expected, because the verified values enter the posterior as given. In~\eqref{eq:posterior}, a wrong answer changes only the term of its group, and the image term keeps the weight $w(k)$, whereas ECBM's second round predicts the label from the concepts alone. These differences are consistent with GA-ECBM's smaller loss, but we did not test them separately. Scored with $w\equiv1$, GA-ECBM's intervention AUC fell from 0.885 to 0.877 and 0.868 on CUB and from 0.391 to 0.386 and 0.380 on CelebA, slightly less than with the gate, so the decreasing image weight makes GA-ECBM only slightly more sensitive to wrong answers. On CelebA, ECBM's loss varied over seeds (0.034 to 0.089 at $\rho=0.1$) and was smallest in the seed with the lowest intervention AUC without wrong answers. The errors here are random and independent of the image and the group; real users are more likely to err on difficult images and ambiguous attributes, or to be uncertain rather than wrong~\cite{collins2023uncertainty}. ECBM (keep-image) was not scored with wrong answers.
 
 \begin{table}[t]
 \centering
-\caption{Test results when a share $\rho$ of the verified concept groups is answered wrongly (mean $\pm$ s.d.\ over three seeds; $\rho=0$ as in Table~\ref{tab:main}). Harm: \% of test images turned from correct to wrong, measured against the true labels. $\Delta$: GA-ECBM minus ECBM (official), with the number of seeds in which GA-ECBM is better. Bold: better of the two models.}
+\caption{Test results when a share $\rho$ of the verified concept groups is answered wrongly (mean $\pm$ s.d.\ over three seeds; $\rho=0$ as in Table~\ref{tab:main}). Harm / Help: \% of test images turned from correct to wrong / wrong to correct, averaged over the intervention subsets and levels; Help $-$ harm: their difference in points, the mean change in class accuracy; All verified: class accuracy with every concept group verified. All metrics are measured against the true labels. At every $\rho$, GA-ECBM had the higher intervention AUC and the lower harm in all three seeds. Bold: better of the two models at the same $\rho$.}
 \label{tab:noise}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
 \fitwidth{%
-\begin{tabular}{@{}llcccccc@{}}
+\begin{tabular}{@{}lllccccc@{}}
 \toprule
- & & \multicolumn{3}{c}{Int.\ AUC} & \multicolumn{3}{c}{Harm (\%)} \\
-\cmidrule(lr){3-5}\cmidrule(lr){6-8}
-Data & Model & $\rho=0$ & $0.1$ & $0.2$ & $\rho=0$ & $0.1$ & $0.2$ \\
+Data & $\rho$ & Model & Int.\ AUC & Harm (\%) & Help (\%) & Help $-$ harm & All verified \\
 \midrule
-\multirow{3}{*}{CUB} & ECBM (official) & 0.891\pmsd{0.008} & 0.868\pmsd{0.007} & 0.836\pmsd{0.006} & 1.744\pmsd{0.594} & 2.933\pmsd{0.566} & 5.128\pmsd{0.549} \\
- & GA-ECBM & \textbf{0.911}\pmsd{0.002} & \textbf{0.902}\pmsd{0.002} & \textbf{0.892}\pmsd{0.002} & \textbf{0.016}\pmsd{0.004} & \textbf{0.088}\pmsd{0.009} & \textbf{0.221}\pmsd{0.017} \\
- & $\Delta$ (seeds) & $+0.020$ (3/3) & $+0.034$ (3/3) & $+0.056$ (3/3) & $-1.73$ (3/3) & $-2.85$ (3/3) & $-4.91$ (3/3) \\
+\multirow{6}{*}{CUB} & \multirow{2}{*}{0} & ECBM (official) & 0.891\pmsd{0.008} & 1.744\pmsd{0.594} & \textbf{11.210}\pmsd{0.385} & 9.466\pmsd{0.978} & 0.993\pmsd{0.008} \\
+ &  & GA-ECBM & \textbf{0.911}\pmsd{0.002} & \textbf{0.016}\pmsd{0.004} & 10.955\pmsd{0.415} & \textbf{10.939}\pmsd{0.411} & \textbf{0.999}\pmsd{0.000} \\
+\cmidrule(l){2-8}
+ & \multirow{2}{*}{0.1} & ECBM (official) & 0.868\pmsd{0.007} & 2.933\pmsd{0.566} & 9.984\pmsd{0.351} & 7.051\pmsd{0.908} & 0.960\pmsd{0.007} \\
+ &  & GA-ECBM & \textbf{0.902}\pmsd{0.002} & \textbf{0.088}\pmsd{0.009} & \textbf{10.138}\pmsd{0.392} & \textbf{10.050}\pmsd{0.384} & \textbf{0.995}\pmsd{0.001} \\
+\cmidrule(l){2-8}
+ & \multirow{2}{*}{0.2} & ECBM (official) & 0.836\pmsd{0.006} & 5.128\pmsd{0.549} & 8.581\pmsd{0.263} & 3.453\pmsd{0.777} & 0.885\pmsd{0.004} \\
+ &  & GA-ECBM & \textbf{0.892}\pmsd{0.002} & \textbf{0.221}\pmsd{0.017} & \textbf{9.176}\pmsd{0.338} & \textbf{8.955}\pmsd{0.341} & \textbf{0.984}\pmsd{0.001} \\
 \midrule
-\multirow{3}{*}{CelebA} & ECBM (official) & 0.302\pmsd{0.066} & 0.238\pmsd{0.039} & 0.188\pmsd{0.021} & 19.072\pmsd{4.580} & 22.655\pmsd{2.618} & 25.520\pmsd{1.294} \\
- & GA-ECBM & \textbf{0.399}\pmsd{0.004} & \textbf{0.392}\pmsd{0.004} & \textbf{0.384}\pmsd{0.006} & \textbf{0.187}\pmsd{0.083} & \textbf{0.531}\pmsd{0.030} & \textbf{1.057}\pmsd{0.173} \\
- & $\Delta$ (seeds) & $+0.097$ (3/3) & $+0.154$ (3/3) & $+0.196$ (3/3) & $-18.89$ (3/3) & $-22.12$ (3/3) & $-24.46$ (3/3) \\
+\multirow{6}{*}{CelebA} & \multirow{2}{*}{0} & ECBM (official) & 0.302\pmsd{0.066} & 19.072\pmsd{4.580} & \textbf{14.288}\pmsd{2.537} & $-4.785$\pmsd{6.886} & 0.388\pmsd{0.098} \\
+ &  & GA-ECBM & \textbf{0.399}\pmsd{0.004} & \textbf{0.187}\pmsd{0.083} & 3.490\pmsd{0.386} & \textbf{3.303}\pmsd{0.342} & \textbf{0.438}\pmsd{0.001} \\
+\cmidrule(l){2-8}
+ & \multirow{2}{*}{0.1} & ECBM (official) & 0.238\pmsd{0.039} & 22.655\pmsd{2.618} & \textbf{10.282}\pmsd{1.293} & $-12.374$\pmsd{3.628} & 0.243\pmsd{0.042} \\
+ &  & GA-ECBM & \textbf{0.392}\pmsd{0.004} & \textbf{0.531}\pmsd{0.030} & 2.989\pmsd{0.309} & \textbf{2.458}\pmsd{0.279} & \textbf{0.420}\pmsd{0.003} \\
+\cmidrule(l){2-8}
+ & \multirow{2}{*}{0.2} & ECBM (official) & 0.188\pmsd{0.021} & 25.520\pmsd{1.294} & \textbf{7.332}\pmsd{0.716} & $-18.187$\pmsd{1.711} & 0.145\pmsd{0.012} \\
+ &  & GA-ECBM & \textbf{0.384}\pmsd{0.006} & \textbf{1.057}\pmsd{0.173} & 2.605\pmsd{0.240} & \textbf{1.548}\pmsd{0.069} & \textbf{0.402}\pmsd{0.007} \\
 \bottomrule
 \end{tabular}}
 \end{table}
@@ -452,7 +462,7 @@ Data & Model & $\rho=0$ & $0.1$ & $0.2$ & $\rho=0$ & $0.1$ & $0.2$ \\
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/noise.pdf}
-\caption{Class accuracy (top) and harm (bottom) against the verified fraction on the test sets when a share $\rho$ of the verified groups is answered wrongly (mean over three seeds; solid lines: $\rho=0$, as in Figs.~\ref{fig:curves} and~\ref{fig:harmhelp}). Accuracy and harm are measured against the true labels.}
+\caption{Class accuracy (top), harm (middle) and help (bottom) against the verified fraction on the test sets when a share $\rho$ of the verified groups is answered wrongly (mean over three seeds; solid lines: $\rho=0$, as in Figs.~\ref{fig:curves} and~\ref{fig:harmhelp}). All are measured against the true labels.}
 \label{fig:noise}
 \end{figure}
 
