@@ -81,6 +81,39 @@ def test_scoring_protocol(official):
         assert "min left" in lines[0]
 
 
+def test_noisy_answers():
+    """The wrong answers: none at rate 0; the realised rate; each wrong pair differs from the annotation and copies
+    another case's values of the group; nested over the rates; deterministic; CelebA groups are flipped."""
+    import torch
+    from ga_ecbm.scoring.protocol import noisy_answers
+    rng = np.random.default_rng(0)
+    groups, start = [], 0
+    for _ in range(28):                                                # CUB-like: 28 groups of 1-6 concepts
+        size = int(rng.integers(1, 7))
+        groups.append(list(range(start, start + size)))
+        start += size
+    per_class = rng.integers(0, 2, (200, start))                       # class-level annotations, as on CUB
+    concepts = torch.as_tensor(per_class[rng.integers(0, 200, 3000)])
+    values, wrong = noisy_answers(concepts, groups, 0.0)
+    assert torch.equal(values, concepts) and not wrong.any()
+    low, high = noisy_answers(concepts, groups, 0.1), noisy_answers(concepts, groups, 0.2)
+    assert abs(low[1].float().mean() - 0.1) < 0.01 and abs(high[1].float().mean() - 0.2) < 0.01
+    assert (low[1] <= high[1]).all() and low[1].sum() < high[1].sum()
+    assert all(torch.equal(a, b) for a, b in zip(low, noisy_answers(concepts, groups, 0.1)))
+    for g, index in enumerate(groups):
+        answer, truth = low[0][:, index], concepts[:, index]
+        assert torch.equal((answer != truth).any(1), low[1][:, g]), g     # wrong exactly where drawn
+        kept = low[1][:, g]
+        assert torch.equal(high[0][kept][:, index], answer[kept])          # same wrong answer at the larger rate
+        patterns = {tuple(row) for row in truth.tolist()}
+        assert all(tuple(row) in patterns for row in answer[kept].tolist())   # another case's values of the group
+    flags = torch.as_tensor(rng.integers(0, 2, (500, 6)))
+    values, wrong = noisy_answers(flags, [[k] for k in range(6)], 0.3)
+    assert torch.equal(values, torch.where(wrong, 1 - flags, flags))
+    constant = torch.zeros(5, 2, dtype=torch.long)                     # nothing else to answer: never wrong
+    assert not noisy_answers(constant, [[0], [1]], 0.9)[1].any()
+
+
 def test_macro_f1_matches_sklearn_and_cases_file(tmp_path):
     from sklearn.metrics import f1_score
     from ga_ecbm.scoring import metrics
@@ -153,6 +186,35 @@ def test_score_end_to_end_on_fake_celeba(official, celeba):
         p /= p.sum(1, keepdims=True)
         assert (p.argmax(1) == cases["pred_y"][j]).all(), j
         assert np.abs(p[np.arange(len(labels)), labels] - cases["p_true"][j].astype(np.float64)).max() < 2e-3, j
+
+    # noise: a separate file per rate and variant; the GA posterior uses the wrong answers (recomputed from the saved
+    # energies with the noisy values), the metrics the annotations; the files without noise stay as they were
+    from ga_ecbm.scoring.protocol import noisy_answers
+    before = {path.name: path.read_bytes() for path in (work / "runs" / "smoke_cel_ga").glob("*") if path.is_file()}
+    noisy = score.score(jobs.get("smoke_cel_ga"), work, variants=["posterior"], limit=5, log=lambda message: None,
+                        separate=True, noise=0.5)
+    after = {path.name: path.read_bytes() for path in (work / "runs" / "smoke_cel_ga").glob("*") if path.is_file()}
+    assert {name: data for name, data in after.items() if name in before} == before
+    assert sorted(set(after) - set(before)) == ["cases_val_noise50_posterior.npz", "score_val_noise50_posterior.json"]
+    assert noisy["noise"]["rate"] == 0.5 and 0 < noisy["noise"]["wrong_fraction"] < 1
+    assert score.scored_variant(jobs.get("smoke_cel_ga"), work, "val", "posterior", 0.5) is False   # limited
+    noisy_cases = np.load(work / "runs" / "smoke_cel_ga" / "cases_val_noise50_posterior.npz")
+    answers, wrong = noisy_answers(torch.as_tensor(values), groups, 0.5)
+    assert (np.unpackbits(noisy_cases["noise_wrong"], axis=1)[:, :len(groups)] == wrong.numpy()).all()
+    answers = answers.numpy()
+    for j, verified in enumerate(plan):
+        per_concept = np.logaddexp(t0, t1)
+        index = [i for g in verified for i in groups[g]]
+        if index:
+            observed = np.where(answers[:, None, :] == 1, t1, t0)
+            per_concept[..., index] = observed[..., index]
+        logit = -saved["gate"][len(verified)] * saved["e_class"] + saved["label_bias"][None] + per_concept.sum(-1)
+        assert (logit.argmax(1) == noisy_cases["pred_y"][j]).all(), j
+    noisy_ecbm = score.score(jobs.get("smoke_cel_ecbm"), work, variants=["official"], limit=5,
+                             log=lambda message: None, separate=True, noise=0.5)
+    assert noisy_ecbm["variants"]["official"]["unintervened"] == \
+        reports["smoke_cel_ecbm"]["variants"]["official"]["unintervened"]            # round 1 needs no answer
+    assert (work / "runs" / "smoke_cel_ecbm" / "cases_val_noise50_official.npz").exists()
 
     # qualitative: same posterior per case; the log-odds split (image + b_y + groups) adds up to the logit gap
     scores = qualitative.GAScores(work / "runs" / "smoke_cel_ga" / "energies_val.npz")

@@ -34,20 +34,20 @@ def done(task, work, split):
     run_dir = paths(work)["runs"] / task.job.name
     if task.variants == ("bench",):
         return (run_dir / "bench_speed.json").exists()
-    return all(scored_variant(task.job, work, split, v) for v in task.variants)
+    return all(scored_variant(task.job, work, split, v, task.noise) for v in task.variants)
 
 
 def command(task, work, split):
     if task.variants == ("bench",):
         return [sys.executable, "-m", "ga_ecbm.pipeline.bench_speed", task.job.name, "--work", str(work)]
     return [sys.executable, "-m", "ga_ecbm.scoring.score", task.job.name, "--work", str(work), "--splits", split,
-            "--variants", ",".join(task.variants), "--separate"]
+            "--variants", ",".join(task.variants), "--separate"] + (["--noise", str(task.noise)] if task.noise else [])
 
 
 def out_file(runs, task, stage):
-    """Console output of one task: runs/<job>/score_<stage>_<variants>.out. The two ECBM tasks of a job run at the same
-    time, so each gets its own file; scripts/vast/status.sh shows the last line of each."""
-    return runs / task.job.name / f"score_{stage}_{'+'.join(task.variants)}.out"
+    """Console output of one task: runs/<job>/score_<stage>_<variants>[@noise<percent>].out. The two ECBM tasks of a
+    job run at the same time, so each gets its own file; scripts/vast/status.sh shows the last line of each."""
+    return runs / task.job.name / f"score_{stage}_{task.label}.out"
 
 
 def lpt_slots(tasks, n_slots):

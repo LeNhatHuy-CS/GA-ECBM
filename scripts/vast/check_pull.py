@@ -29,11 +29,11 @@ def problem(path, split):
     except ValueError:
         return "not valid JSON"
     if path.name.startswith("score_"):
-        variant = path.stem[len(f"score_{split}_"):]
+        variants = report.get("variants", {})
         if report.get("limit") is not None:
             return f"scored on the first {report['limit']} cases only"
-        if variant not in report.get("variants", {}):
-            return f"variant {variant} not in the file"
+        if not any(path.stem.endswith(f"_{variant}") for variant in variants):    # score_<split>[_noiseNN]_<variant>
+            return f"variant {path.stem[len(f'score_{split}_'):]} not in the file"
     return None
 
 

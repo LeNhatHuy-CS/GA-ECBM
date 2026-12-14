@@ -97,7 +97,8 @@ def test_scoring_stage_bookkeeping(tmp_path, monkeypatch):
     assert "failed tasks in score_test_summary.json: cub_ga_s42" in out.stdout
     out = check("3b", str(pulled))                                    # training stages: pull.sh checks them
     assert out.returncode == 0 and out.stdout == "", out.stdout
-    # budget: the upper estimate (one task per GPU) against the budget and the Vast credit; PER_GPU only informs
+    # budget: the upper estimate (one task per GPU) against the budget and the Vast credit, or with PER_GPU=N the
+    # estimate with N tasks per GPU
     budget = budget_module()
     monkeypatch.setattr(budget, "LEDGER", tmp_path / "ledger.json")    # empty ledger, nothing written by check
     upper = budget.makespan("test", 2) + jobs.SETUP_HOURS
@@ -106,10 +107,58 @@ def test_scoring_stage_bookkeeping(tmp_path, monkeypatch):
         with contextlib.redirect_stdout(io.StringIO()) as text:
             assert budget.check("test", 0.456, 2, credit_now) == expected, (credit_now, text.getvalue())
     assert "LOW CREDIT" in text.getvalue()
+    shared = budget.makespan("test", 2, per_gpu=4) + jobs.SETUP_HOURS
+    monkeypatch.setenv("PER_GPU", "4")
+    with contextlib.redirect_stdout(io.StringIO()) as text:
+        assert budget.check("test", 0.456, 2, shared * 0.456 + 0.01) == 0
+    assert "upper estimate" in text.getvalue()
+    monkeypatch.delenv("PER_GPU")
     monkeypatch.setenv("ALLOW_LOW_CREDIT", "1")
     with contextlib.redirect_stdout(io.StringIO()):
         assert budget.check("test", 0.456, 2, 1.0) == 0
     assert not (tmp_path / "ledger.json").exists()
+
+
+def test_noise_stages(tmp_path):
+    """Noise stages: one task per (job, rate), ECBM official and GA-ECBM posterior + gate_off of the three seeds; their
+    console files, commands and output names carry the rate; no energies; the pull check accepts them."""
+    from ga_ecbm.pipeline import jobs, score_stage
+    for stage, split in (("noise_val", "val"), ("noise_test", "test")):
+        tasks = jobs.score_tasks(stage)
+        assert len(tasks) == 24 and len({t.name for t in tasks}) == 24
+        assert {t.noise for t in tasks} == {0.1, 0.2} and {t.job.name for t in tasks} == set(jobs.NOISE_JOBS)
+        assert {t.variants for t in tasks if t.job.kind == "ecbm"} == {("official",)}
+        assert {t.variants for t in tasks if t.job.kind == "ga"} == {("posterior", "gate_off")}
+        assert jobs.STAGE_GPUS[stage] == 2 and jobs.SCORE_STAGES[stage]["split"] == split
+        names = sorted(score_stage.out_file(Path("/w/runs"), t, stage).name for t in tasks if t.job.name == "cub_ecbm_s42")
+        assert names == [f"score_{stage}_official@noise10.out", f"score_{stage}_official@noise20.out"], names
+        command = score_stage.command(tasks[0], Path("/w"), split)
+        assert command[command.index("--noise") + 1] in ("0.1", "0.2")
+    hours = {t.job.name: t.hours for t in jobs.score_tasks("noise_val")}
+    assert abs(hours["cub_ecbm_s42"] - 4.7 * 1198 / 5794) < 1e-9
+    assert all(score_stage.command(t, Path("/w"), "test").count("--noise") == 0 for t in jobs.score_tasks("test"))
+    outputs = jobs.score_outputs("noise_test")
+    assert outputs["cub_ga_s42"] == [f"{kind}_test_noise{p}_{v}.{ext}" for p in ("10", "20") for v in ("posterior", "gate_off")
+                                     for kind, ext in (("score", "json"), ("cases", "npz"))]
+    assert outputs["cel_ecbm_s123"] == ["score_test_noise10_official.json", "cases_test_noise10_official.npz",
+                                        "score_test_noise20_official.json", "cases_test_noise20_official.npz"]
+    pulled = tmp_path / "pulled"
+    for job, files in outputs.items():
+        (pulled / job).mkdir(parents=True)
+        for name in files:
+            if name.endswith(".npz"):
+                np.savez_compressed(pulled / job / name, x=np.zeros(1))
+            else:
+                variant = name.rsplit("_", 1)[1][:-len(".json")]
+                (pulled / job / name).write_text(json.dumps({"limit": None, "variants": {variant: {}}}))
+    (pulled / "score_noise_test_summary.json").write_text(json.dumps({"a": {"status": "done"}}))
+    script = str(REPO_ROOT / "scripts" / "vast" / "check_pull.py")
+    out = subprocess.run([sys.executable, script, "noise_test", str(pulled)], capture_output=True, text=True)
+    assert out.returncode == 0 and "72/72 output files complete" in out.stdout, out.stdout + out.stderr
+    (pulled / "cub_ga_s42" / "score_test_noise20_gate_off.json").write_text(
+        json.dumps({"limit": None, "variants": {"posterior": {}}}))
+    out = subprocess.run([sys.executable, script, "noise_test", str(pulled)], capture_output=True, text=True)
+    assert out.returncode == 1 and "MISSING cub_ga_s42/score_test_noise20_gate_off.json: variant" in out.stdout, out.stdout
 
 
 def test_jobs_cli_lists_stages():

@@ -82,7 +82,7 @@ STAGES = {
     "3c": [job("cub", variant, seed) for variant in ("ga_unit_gate", "ga_base_only") for seed in (123, 2026)],
 }
 # GPUs rented per stage (scripts/vast/vast.sh create, scripts/vast/budget.py); stages not listed: 4
-STAGE_GPUS = {"1": 1, "3a": 2, "test": 2}
+STAGE_GPUS = {"1": 1, "3a": 2, "test": 2, "noise_val": 2, "noise_test": 2}
 SETUP_HOURS = 0.4           # per rental: push (~1.4 GB), packages, checks, then pull and Destroy
 ALL = {j.name: j for jobs in STAGES.values() for j in jobs}
 assert len(ALL) == sum(len(jobs) for jobs in STAGES.values()), "job names must be unique"
@@ -98,15 +98,26 @@ def get(name):
 # No training: every scoring variant of the listed trained jobs on one split, one task per (job, variant), so that
 # the slow ECBM variants run on different GPUs. The weights are copied up first (scripts/vast/push_runs.sh). "bench"
 # jobs are also timed by bench_speed (inference time per image, on validation images: timing only, no metric).
+# Noise stages: the verifier answers a fraction of the verified groups wrongly (protocol.noisy_answers), at each rate
+# of "noise", for ECBM (official) and GA-ECBM (posterior; gate_off, descriptive) of the three seeds; one task per
+# (job, rate). Their criteria were written down before they ran: results/noise/PLAN.md.
 TRAINED = [j.name for stage in ("2", "3a", "3b", "3c") for j in STAGES[stage]]
+NOISE_JOBS = [f"{short}_{kind}_s{seed}" for short in ("cub", "cel") for kind in ("ecbm", "ga") for seed in SEEDS]
+NOISE_RATES = (0.1, 0.2)
+NOISE_VARIANTS = {"ecbm": ("official",), "ga": ("posterior", "gate_off")}
 SCORE_STAGES = {
     "test": {"split": "test", "jobs": TRAINED,
              "bench": ["cub_ga_s42", "cub_ecbm_s42", "cel_ga_s42", "cel_ecbm_s42"]},
+    "noise_val": {"split": "val", "jobs": NOISE_JOBS, "noise": NOISE_RATES, "variants": NOISE_VARIANTS},
+    "noise_test": {"split": "test", "jobs": NOISE_JOBS, "noise": NOISE_RATES, "variants": NOISE_VARIANTS},
 }
 # hours of one scoring variant on one GPU: validation times (ECBM CUB 57 min per variant on 1,198 images, CelebA
 # 2.5 min on 1,689; GA under a minute plus the backbone pass) scaled by the number of cases (CUB test 5,794, CelebA
 # test 3,376)
 SCORE_HOURS = {("cub", "ecbm"): 4.7, ("celeba", "ecbm"): 0.1, ("cub", "ga"): 0.05, ("celeba", "ga"): 0.05}
+# measured on the test stage (2 x RTX 3090, 4 tasks per GPU): 259-265 min per CUB ECBM variant, so tasks sharing a
+# GPU did not slow each other down; CelebA ECBM about 5 min
+CASES = {("cub", "val"): 1198, ("cub", "test"): 5794, ("celeba", "val"): 1689, ("celeba", "test"): 3376}
 BENCH_HOURS = 0.2
 
 
@@ -115,31 +126,41 @@ class ScoreTask:
     job: Job
     variants: tuple       # scoring variants run by one process, or ("bench",) for bench_speed
     hours: float
+    noise: float = 0.0    # fraction of the verified groups answered wrongly (noise stages)
+
+    @property
+    def label(self):
+        """Variants, and the noise rate if any: part of the task name and of its console output file."""
+        return "+".join(self.variants) + (f"@noise{round(self.noise * 100):02d}" if self.noise else "")
 
     @property
     def name(self):
-        return f"{self.job.name}:{'+'.join(self.variants)}"
+        return f"{self.job.name}:{self.label}"
 
 
 def score_tasks(stage):
     """Tasks of a scoring stage. ECBM: one task per variant (each takes hours on CUB, so they go to different GPUs);
-    GA-ECBM: one task for all its variants (closed form, minutes; the backbone pass is shared)."""
+    GA-ECBM: one task for all its variants (closed form, minutes; the backbone pass is shared). Noise stages: the same
+    for every rate of spec["noise"], with the variants of spec["variants"]."""
     spec = SCORE_STAGES[stage]
     tasks = []
-    for name in spec["jobs"]:
-        job = get(name)
-        hours = SCORE_HOURS[(job.dataset, job.kind)]
-        if job.kind == "ecbm":
-            tasks += [ScoreTask(job, (variant,), hours) for variant in job.variants_to_score]
-        else:
-            tasks.append(ScoreTask(job, tuple(job.variants_to_score), hours))
+    for noise in spec.get("noise", (0.0,)):
+        for name in spec["jobs"]:
+            job = get(name)
+            hours = SCORE_HOURS[(job.dataset, job.kind)] * CASES[(job.dataset, spec["split"])] / CASES[(job.dataset, "test")]
+            variants = spec.get("variants", {}).get(job.kind, job.variants_to_score)
+            if job.kind == "ecbm":
+                tasks += [ScoreTask(job, (variant,), hours, noise) for variant in variants]
+            else:
+                tasks.append(ScoreTask(job, tuple(variants), hours, noise))
     return tasks + [ScoreTask(get(name), ("bench",), BENCH_HOURS) for name in spec.get("bench", [])]
 
 
 def score_outputs(stage):
     """{job name: [file names]} that the tasks of a scoring stage leave in runs/<job>/ (scripts/vast/check_pull.py
     checks them after the pull): per variant score_<split>_<variant>.json and cases_<split>_<variant>.npz,
-    energies_<split>.npz for GA-ECBM, bench_speed.json for the timed jobs."""
+    energies_<split>.npz for GA-ECBM, bench_speed.json for the timed jobs. With noise the split part is
+    <split>_noise<percent> and no energies are written."""
     split = SCORE_STAGES[stage]["split"]
     expected = {}
     for task in score_tasks(stage):
@@ -147,9 +168,10 @@ def score_outputs(stage):
         if task.variants == ("bench",):
             files.append("bench_speed.json")
             continue
+        tag = f"{split}_noise{round(task.noise * 100):02d}" if task.noise else split
         for variant in task.variants:
-            files += [f"score_{split}_{variant}.json", f"cases_{split}_{variant}.npz"]
-        if task.job.kind == "ga":
+            files += [f"score_{tag}_{variant}.json", f"cases_{tag}_{variant}.npz"]
+        if task.job.kind == "ga" and not task.noise:
             files.append(f"energies_{split}.npz")
     return expected
 

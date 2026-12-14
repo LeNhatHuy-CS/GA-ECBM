@@ -4,8 +4,10 @@ scripts/vast/vast.sh; it reads ga_ecbm.pipeline.jobs for the estimates and chang
   python budget.py check STAGE PRICE N_GPUS [CREDIT]        exit 1 if spent + estimate of the stage > budget, or if
                                                             the Vast credit is below the estimate (Vast stops the
                                                             instance when the credit runs out, mid-stage;
-                                                            ALLOW_LOW_CREDIT=1 rents anyway). PER_GPU=N also prints
-                                                            the time with N tasks per GPU (scoring stages)
+                                                            ALLOW_LOW_CREDIT=1 rents anyway). PER_GPU=N (scoring
+                                                            stages): N tasks per GPU, and the estimate assumes that
+                                                            they do not slow each other down, as measured on the test
+                                                            stage (4 CUB ECBM tasks per RTX 3090)
   python budget.py open STAGE OFFER PRICE N_GPUS INSTANCE CREDIT   a rental starts (vast.sh create)
   python budget.py close INSTANCE CREDIT                    it ends (vast.sh destroy): hours x price, credit spent
   python budget.py show                                     every rental, total spent, what is left
@@ -64,17 +66,18 @@ def credit(value):
 
 
 def check(stage, price, n_gpus, credit_now=None):
-    """The estimate is the upper one: one task per GPU at a time (sharing a GPU can only make the stage shorter)."""
+    """Without PER_GPU the estimate is the upper one: one task per GPU at a time. With PER_GPU=N it is the time with N
+    tasks per GPU, assuming no slowdown from the sharing, as measured on the test stage (check the progress lines in
+    the first 30 min); the upper estimate is printed too."""
     rows = load()
-    hours = makespan(stage, n_gpus) + jobs.SETUP_HOURS
-    estimate, already = hours * price, spent(rows)
-    print(f"stage {stage}: about {hours:.1f} h x {price:.3f} USD/h = {estimate:.2f} USD (estimate); "
-          f"spent so far {already:.2f}; budget {BUDGET:.2f} -> after this stage {BUDGET - already - estimate:.2f} left")
+    upper = makespan(stage, n_gpus) + jobs.SETUP_HOURS
     per_gpu = int(os.environ.get("PER_GPU", 1))
+    hours = makespan(stage, n_gpus, per_gpu) + jobs.SETUP_HOURS
+    estimate, already = hours * price, spent(rows)
+    print(f"stage {stage}: about {hours:.1f} h x {price:.3f} USD/h = {estimate:.2f} USD (estimate, {per_gpu} task(s) "
+          f"per GPU); spent so far {already:.2f}; budget {BUDGET:.2f} -> after this stage {BUDGET - already - estimate:.2f} left")
     if per_gpu > 1:
-        shared = makespan(stage, n_gpus, per_gpu) + jobs.SETUP_HOURS
-        print(f"  with {per_gpu} tasks per GPU: about {shared:.1f} h = {shared * price:.2f} USD, if sharing a GPU does not "
-              f"slow the tasks down (check the progress lines in the first 30 min)")
+        print(f"  upper estimate, one task per GPU at a time: {upper:.1f} h = {upper * price:.2f} USD")
     if already + estimate > BUDGET:
         print("OVER BUDGET: not renting (cheaper offer, fewer jobs, or BUDGET=... after agreeing)")
         return 1
