@@ -76,7 +76,7 @@ def headline(job, work):
     if not out_file.exists():
         return {}
     variants = json.loads(out_file.read_text()).get("variants", {})
-    main = variants.get("official") or variants.get("posterior") or {}
+    main = variants.get("official") or variants.get("posterior") or variants.get("replace") or {}
     if not main:
         return {}
     u = main["unintervened"]

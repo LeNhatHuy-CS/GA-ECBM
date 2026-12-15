@@ -74,6 +74,7 @@ per level: [`results/noise/noise_test.md`](results/noise/noise_test.md) (validat
 |---|---|
 | [`ga_ecbm/model.py`](ga_ecbm/model.py) | `GAECBM` (subclass of the official `ECBM`): additive table, gate, exact posterior and MAP decoding; `ga_losses` |
 | [`ga_ecbm/variants.py`](ga_ecbm/variants.py), [`ga_ecbm/litmodels.py`](ga_ecbm/litmodels.py) | models of the study and the LightningModules the patched `main.py` builds |
+| [`ga_ecbm/baselines.py`](ga_ecbm/baselines.py) | CBM and CEM on the official backbone, for the additional comparison of `results/baselines/PLAN.md` |
 | [`ga_ecbm/official/`](ga_ecbm/official) | exact-string patch of the official clone, runtime shims (`python -m ga_ecbm.official.compat main.py ...`) |
 | [`ga_ecbm/datasets/`](ga_ecbm/datasets) | CUB-200-2011 download and checks; CelebA folder with only the images the official code draws |
 | [`ga_ecbm/scoring/`](ga_ecbm/scoring) | shared intervention protocol, official ECBM gradient inference, GA-ECBM closed form, metrics |
@@ -94,10 +95,12 @@ per level: [`results/noise/noise_test.md`](results/noise/noise_test.md) (validat
 | `ga_unit_gate` | GA-ECBM with `w(k) = 1` | ablation: the gate |
 | `ga_base_only` | additive table and exact posterior, official 3 : 1 : 1 loss only, no gate | ablation: structure alone |
 | `ecbm_clean_targets` | official ECBM; `cy_augment` perturbs a copy of the concepts (CUB only) | control: the official code writes the perturbation into the batch |
+| `cbm`, `cem` | joint CBM; CEM with training interventions (`ga_ecbm/baselines.py`) | additional comparison on CelebA, planned 15 Dec 2026 (`results/baselines/PLAN.md`) |
 
 Gate initialization: CUB −3.1 (`w(28) ≈ 0.29`), CelebA −1.4 (`w(6) ≈ 0.27`). Scoring variants (same weights,
 inference only): ECBM `official` (round 2 with weights 0 : 0 : 3, as `GradientInference.run_optim`) and `keep_image`
-(round 2 with 1 : 1 : 3, our control); GA-ECBM `posterior`, `map` (joint MAP decision) and `gate_off` (`w(k) = 1`).
+(round 2 with 1 : 1 : 3, our control); GA-ECBM `posterior`, `map` (joint MAP decision) and `gate_off` (`w(k) = 1`);
+CBM / CEM `replace` (verified concepts set to the answers, label recomputed).
 
 ## Installation
 
@@ -175,6 +178,9 @@ ALLOW_TEST_SCORING=1 python -m ga_ecbm.pipeline.score_stage test --work $WORK   
 python -m ga_ecbm.analysis.collect --runs $WORK/runs --split test
 python -m ga_ecbm.pipeline.score_stage noise_val --work $WORK                     # wrong answers, rho 0.1 and 0.2
 ALLOW_TEST_SCORING=1 python -m ga_ecbm.pipeline.score_stage noise_test --work $WORK
+python -m ga_ecbm.pipeline.run_stage 4 --work $WORK                               # CBM / CEM on CelebA (4s: smoke test)
+python -m ga_ecbm.pipeline.score_stage extra_val --work $WORK                     # results/baselines/PLAN.md
+ALLOW_TEST_SCORING=1 python -m ga_ecbm.pipeline.score_stage extra_test --work $WORK
 ```
 
 `$WORK` is laid out as in `ga_ecbm/pipeline/workspace.py`: `ECBM/` (patched clone), `data/CUB/`,
@@ -183,7 +189,9 @@ job takes about 5-7 h on one RTX 3090 (`python -m ga_ecbm.pipeline.jobs` lists t
 GA-ECBM × 3 seeds and ECBM seed 42 on both datasets; 3a–3c ECBM seeds 123 / 2026, the ablations and ECBM clean
 targets; `test` scores every trained job on the test split (scoring only, with `ALLOW_TEST_SCORING=1`). The test split
 was scored once, after the validation runs, with the criteria fixed before; the stage `noise_test` scored it again
-later for the analysis with wrong answers, under its own criteria (`results/noise/PLAN.md`).
+later for the analysis with wrong answers, under its own criteria (`results/noise/PLAN.md`). Stage 4 trains CBM and
+CEM on CelebA, and `extra_val` / `extra_test` score them, and ECBM (keep-image) with wrong answers, for a comparison
+planned after the paper's results (`results/baselines/PLAN.md`).
 
 Both models are scored on the same cases and the same verified-concept subsets: CUB 28 concept groups, ratios 0, 0.1,
 …, 1, five random subsets per ratio (47 subsets); CelebA 6 concepts, all 64 subsets.

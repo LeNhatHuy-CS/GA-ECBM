@@ -8,7 +8,8 @@ metrics are still computed against the annotations. Files get the tag <split>_no
 score_test_noise10_official.json, so the scores without noise are never overwritten.
 
 Scoring variants (inference only, same weights): ECBM "official" and "keep_image" (ecbm_inference.py), GA-ECBM
-"posterior", "map" and "gate_off" (ga_inference.py); protocol and metrics: protocol.py, evaluate.py, metrics.py.
+"posterior", "map" and "gate_off" (ga_inference.py), the CBM / CEM baselines "replace" (cbm_inference.py); protocol
+and metrics: protocol.py, evaluate.py, metrics.py.
 While a variant runs, a line "j/S subsets done ..., about M min left" is printed at most once a minute (ECBM on CUB
 takes hours per variant).
 
@@ -26,6 +27,7 @@ import numpy as np
 
 from ga_ecbm.pipeline import jobs
 from ga_ecbm.pipeline.workspace import checkpoint_of, paths
+from ga_ecbm.scoring.cbm_inference import CBM_DECODERS, cbm_predictor
 from ga_ecbm.scoring.ecbm_inference import ROUND2, ecbm_predictor
 from ga_ecbm.scoring.evaluate import evaluate
 from ga_ecbm.scoring.ga_inference import GA_DECODERS, ga_predictor
@@ -90,7 +92,7 @@ def score(job, work, splits=("val",), variants=None, limit=None, log=print, sepa
     if not checkpoint.exists():
         raise SystemExit(f"{job.name}: no checkpoint in {run_dir}")
     variants = list(variants or job.variants_to_score)
-    allowed = GA_DECODERS if job.kind == "ga" else ROUND2
+    allowed = {"ga": GA_DECODERS, "cbm": CBM_DECODERS}.get(job.kind, ROUND2)
     unknown = [v for v in variants if v not in allowed]
     assert not unknown, f"{job.kind} variants are {sorted(allowed)}, got {unknown}"
     setup_official(work, job.dataset)
@@ -129,6 +131,8 @@ def score(job, work, splits=("val",), variants=None, limit=None, log=print, sepa
             if not noise:
                 save_energies(run_dir / f"energies_{split}.npz", model, e_class, e_concept, labels, concepts,
                               report["gate"], groups, args.cpt_size)
+        elif job.kind == "cbm":
+            report["arch"] = model.arch
         else:
             report["direct_energy"] = direct_energy_ecbm(model, inputs[0], labels, concepts, device)
             first_round = []
@@ -138,6 +142,8 @@ def score(job, work, splits=("val",), variants=None, limit=None, log=print, sepa
             if job.kind == "ga":
                 decode, use_gate = GA_DECODERS[name]
                 predict = ga_predictor(model, inputs, answers, device, decode, use_gate)
+            elif job.kind == "cbm":
+                predict = cbm_predictor(model, inputs, answers, device)
             else:
                 predict = ecbm_predictor(model.energy_model, inputs[0], answers, device, chunk, ROUND2[name],
                                          first_round)

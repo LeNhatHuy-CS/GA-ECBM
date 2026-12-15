@@ -40,6 +40,11 @@ def load_network(job, checkpoint, args, device):
     from networks.EBM import ECBM
     state = torch.load(checkpoint, map_location="cpu", weights_only=False)
     weights = {k[len("network."):]: v for k, v in state["state_dict"].items() if k.startswith("network.")}
+    if job.kind == "cbm":                                    # CBM / CEM baselines (ga_ecbm.baselines)
+        from ga_ecbm.baselines import ConceptBaseline
+        model = ConceptBaseline.from_spec(args, expand(job.variant))
+        model.load_state_dict(weights)
+        return model.to(device).eval(), int(state.get("epoch", -1)) + 1
     build = GAECBM if job.kind == "ga" else ECBM
     model = build(args, emb_size=args.emb_size, cpt_size=args.cpt_size, hid_size=args.hid_size, n_classes=args.n_classes)
     if job.kind == "ga":
@@ -60,7 +65,8 @@ def eval_loaders(dataset, where):
 
 
 def collect(model, loader, dataset, kind, device, limit=None):
-    """GA: (E_class, E_concept); ECBM: backbone features. Plus labels and concepts, for the first `limit` cases."""
+    """GA: (E_class, E_concept); ECBM: backbone features; CBM / CEM: the outputs of heads() (concept probabilities,
+    and the contexts for CEM). Plus labels and concepts, for the first `limit` cases."""
     import torch
     from ga_ecbm.litmodels import split_batch
     outputs, labels, concepts, seen = [], [], [], 0
@@ -68,7 +74,12 @@ def collect(model, loader, dataset, kind, device, limit=None):
         for batch in loader:
             images, y, c = split_batch(batch, dataset)
             images = images.to(device)
-            out = model.energies(images) if kind == "ga" else (model.backbone(images),)
+            if kind == "ga":
+                out = model.energies(images)
+            elif kind == "cbm":
+                out = model.heads(images)
+            else:
+                out = (model.backbone(images),)
             outputs.append(tuple(o.float().cpu() for o in out))
             labels.append(torch.as_tensor(y).long())
             concepts.append(torch.as_tensor(c).long())

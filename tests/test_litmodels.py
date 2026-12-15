@@ -47,11 +47,12 @@ def test_factory_and_ga_litmodel(official):
     """The factory returns the official LitModel for "ecbm"; GALitModel trains and validates on both batch layouts."""
     import torch
     from LitModel import LitModel
-    from ga_ecbm.litmodels import CleanTargetLitModel, GALitModel, build_litmodel
+    from ga_ecbm.litmodels import BaselineLitModel, CleanTargetLitModel, GALitModel, build_litmodel
     from ga_ecbm.variants import VARIANTS
     for variant, spec in VARIANTS.items():
         model = build_litmodel(str(official.work), make_args("cub", repro_variant=variant))
-        expected = {"ecbm": LitModel, "ecbm_clean_targets": CleanTargetLitModel}.get(variant, GALitModel)
+        expected = {"ecbm": LitModel, "ecbm_clean_targets": CleanTargetLitModel, "cbm": BaselineLitModel,
+                    "cem": BaselineLitModel}.get(variant, GALitModel)
         assert type(model) is expected, (variant, type(model))
         if spec["kind"] == "ga":
             s = model.network.switches
