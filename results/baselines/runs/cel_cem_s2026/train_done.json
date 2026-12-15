@@ -1,0 +1,16 @@
+{
+  "job": "cel_cem_s2026",
+  "dataset": "celeba",
+  "variant": "cem",
+  "seed": 2026,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 39.87367088397344,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-12-15 12:12:14"
+}

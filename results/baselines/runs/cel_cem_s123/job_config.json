@@ -1,0 +1,16 @@
+{
+  "random_seed": 123,
+  "epochs": 300,
+  "repro_variant": "cem",
+  "repro_job": "cel_cem_s123",
+  "save_top_k": 1,
+  "enable_progress_bar": false,
+  "resume_from_checkpoint": null,
+  "repro_effective_switches": {
+    "kind": "cbm",
+    "arch": "cem",
+    "cem_emb": 32,
+    "concept_loss_weight": 10.0,
+    "train_intervention_prob": 0.25
+  }
+}

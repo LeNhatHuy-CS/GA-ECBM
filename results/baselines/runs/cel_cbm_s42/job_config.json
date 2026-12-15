@@ -1,0 +1,15 @@
+{
+  "random_seed": 42,
+  "epochs": 300,
+  "repro_variant": "cbm",
+  "repro_job": "cel_cbm_s42",
+  "save_top_k": 1,
+  "enable_progress_bar": false,
+  "resume_from_checkpoint": null,
+  "repro_effective_switches": {
+    "kind": "cbm",
+    "arch": "cbm",
+    "concept_loss_weight": 10.0,
+    "train_intervention_prob": 0.0
+  }
+}

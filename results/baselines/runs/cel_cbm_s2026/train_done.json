@@ -1,0 +1,16 @@
+{
+  "job": "cel_cbm_s2026",
+  "dataset": "celeba",
+  "variant": "cbm",
+  "seed": 2026,
+  "epochs": 300,
+  "phases": [
+    {
+      "from_epoch": 0,
+      "to_epoch": 300,
+      "minutes": 38.10772449175517,
+      "resumed": false
+    }
+  ],
+  "finished": "2026-12-15 11:28:49"
+}
