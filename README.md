@@ -68,6 +68,27 @@ wrong. The errors are random, not tied to difficult images. Every number, per se
 per level: [`results/noise/noise_test.md`](results/noise/noise_test.md) (validation:
 [`noise_val.md`](results/noise/noise_val.md)).
 
+### Comparison with CBM and CEM (CelebA)
+
+Added after the results above (Sect. 5.5 of the paper), with criteria written before the runs in
+[`results/baselines/PLAN.md`](results/baselines/PLAN.md). CBM and CEM use the head and loss settings of the official CEM
+CelebA configuration and are trained with ECBM's backbone, optimizer and data code (ResNet-101, 300 epochs); without
+intervention their class accuracy is 0.314 and 0.372 (GA-ECBM 0.371). They are intervened on as in the CEM code: the
+verified probabilities are set to the answers and the label is recomputed in one pass. Wrong answers as above.
+
+| Model | Int. AUC | Harm (%) | Help − harm | All verified |
+|---|---|---|---|---|
+| ECBM (keep-image) | 0.403 / 0.351 / 0.311 | 7.48 / 10.39 / 12.69 | 6.25 / 0.02 / −4.63 | 0.502 / 0.380 / 0.296 |
+| CBM | 0.435 / 0.340 / 0.264 | 0.19 / 7.36 / 13.10 | **14.26** / 2.98 / −5.83 | 0.578 / 0.366 / 0.215 |
+| CEM | **0.490 / 0.433** / 0.381 | **0.02** / 4.03 / 7.80 | 13.91 / **7.17** / 0.97 | **0.635 / 0.503** / 0.384 |
+| GA-ECBM | 0.399 / 0.392 / **0.384** | 0.19 / **0.53 / 1.06** | 3.30 / 2.46 / **1.55** | 0.438 / 0.420 / **0.402** |
+
+Each cell: ρ = 0 / 0.1 / 0.2, mean of three seeds; bold: best at that ρ. With correct answers, CBM and CEM gain more
+from interventions than GA-ECBM; with wrong answers, GA-ECBM turns the fewest correct predictions wrong. CBM and CEM
+were not run on CUB. Every number, per seed and per level:
+[`results/baselines/baselines_test.md`](results/baselines/baselines_test.md) (validation:
+[`baselines_val.md`](results/baselines/baselines_val.md)).
+
 ## Repository layout
 
 | path | content |
@@ -95,7 +116,7 @@ per level: [`results/noise/noise_test.md`](results/noise/noise_test.md) (validat
 | `ga_unit_gate` | GA-ECBM with `w(k) = 1` | ablation: the gate |
 | `ga_base_only` | additive table and exact posterior, official 3 : 1 : 1 loss only, no gate | ablation: structure alone |
 | `ecbm_clean_targets` | official ECBM; `cy_augment` perturbs a copy of the concepts (CUB only) | control: the official code writes the perturbation into the batch |
-| `cbm`, `cem` | joint CBM; CEM with training interventions (`ga_ecbm/baselines.py`) | additional comparison on CelebA, planned 15 Dec 2026 (`results/baselines/PLAN.md`) |
+| `cbm`, `cem` | joint CBM; CEM with training interventions (`ga_ecbm/baselines.py`) | additional comparison on CelebA (Sect. 5.5 of the paper, `results/baselines/PLAN.md`) |
 
 Gate initialization: CUB −3.1 (`w(28) ≈ 0.29`), CelebA −1.4 (`w(6) ≈ 0.27`). Scoring variants (same weights,
 inference only): ECBM `official` (round 2 with weights 0 : 0 : 3, as `GradientInference.run_optim`) and `keep_image`
@@ -190,8 +211,8 @@ GA-ECBM × 3 seeds and ECBM seed 42 on both datasets; 3a–3c ECBM seeds 123 / 2
 targets; `test` scores every trained job on the test split (scoring only, with `ALLOW_TEST_SCORING=1`). The test split
 was scored once, after the validation runs, with the criteria fixed before; the stage `noise_test` scored it again
 later for the analysis with wrong answers, under its own criteria (`results/noise/PLAN.md`). Stage 4 trains CBM and
-CEM on CelebA, and `extra_val` / `extra_test` score them, and ECBM (keep-image) with wrong answers, for a comparison
-planned after the paper's results (`results/baselines/PLAN.md`).
+CEM on CelebA, and `extra_val` / `extra_test` score them, and ECBM (keep-image) with wrong answers, for the comparison
+added after the paper's main results (Sect. 5.5, `results/baselines/PLAN.md`).
 
 Both models are scored on the same cases and the same verified-concept subsets: CUB 28 concept groups, ratios 0, 0.1,
 …, 1, five random subsets per ratio (47 subsets); CelebA 6 concepts, all 64 subsets.
