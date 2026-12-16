@@ -2,10 +2,12 @@
 
 Usage: python -m ga_ecbm.analysis.baseline_tables [--split test] [--runs results/runs] [--noisy results/noise/runs]
                                                   [--baselines results/baselines/runs] [--out results/baselines]
+                                                  [--figure paper/figures/cbm_cem.pdf] [--lang vi]
 Reads the scored runs (nothing is scored again) of the three CelebA seeds: GA-ECBM (posterior) and ECBM (official,
 keep-image) without wrong answers from --runs, with wrong answers from --noisy, the CBM / CEM runs and ECBM
 (keep-image) with wrong answers from --baselines. Writes baselines_<split>.md (tables, the verdicts of the plan, the
-comparison with the values published in the ECBM paper) and baselines_<split>.json (every number).
+comparison with the values published in the ECBM paper) and baselines_<split>.json (every number), and with --figure
+the figure of the paper: class accuracy and harm per verified ratio, one column per rate (--lang vi: Vietnamese labels).
 """
 import argparse
 import json
@@ -175,6 +177,42 @@ def markdown(table, curves, verdict, repro, split):
     return "\n".join(lines)
 
 
+def figure(folders, split, path, lang="en"):
+    """2 x 3: class accuracy (top) and harm (bottom) per verified ratio, one column per rate of wrong answers; mean and
+    SD band over the three seeds. Colours of GA-ECBM and ECBM (keep-image) as in the other figures of the paper."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from ga_ecbm.analysis.paper_figures import TEXTS, style             # also sets the rcParams of the paper
+    text = {k: v[1] if lang == "vi" else v[0] for k, v in TEXTS.items()}
+    models = [("ga", "GA-ECBM", "#257de0", "-", "o"), ("cbm", "CBM", "#b8860b", "-.", "v"),
+              ("cem", "CEM", "#6b3fa0", "--", "D"), ("keep_image", text["keep"], "#00b894", ":", "^")]
+    fig, axes = plt.subplots(2, len(RATES), figsize=(6.6, 3.7), sharex=True, sharey="row")
+    for col, rate in enumerate(RATES):
+        for key, label, colour, line, marker in models:
+            kind, variant, _ = MODELS[key]
+            rows = [load(folders, f"cel_{kind}_s{s}", split, variant, rate)["curve"] for s in SEEDS]
+            ratios = np.array([r["ratio"] for r in rows[0]]) * 100
+            for ax, metric, scale, first in ((axes[0, col], "class_accuracy", 1, 0), (axes[1, col], "harm_rate", 100, 1)):
+                values = np.array([[r[metric] for r in c] for c in rows])[:, first:] * scale
+                mean, sd = values.mean(0), values.std(0, ddof=1)
+                ax.fill_between(ratios[first:], mean - sd, mean + sd, color=colour, alpha=0.15, linewidth=0)
+                ax.plot(ratios[first:], mean, line, color=colour, marker=marker, markersize=2.8, linewidth=1.3,
+                        label=label)
+        axes[0, col].set_title(f"$\\rho$ = {rate:g}")
+        axes[1, col].set_xlabel(text["concepts_pct"])
+        for ax in axes[:, col]:
+            style(ax)
+    axes[0, 0].set_ylabel(text["class_acc"])
+    axes[1, 0].set_ylabel(text["harm"])
+    handles, names = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, names, frameon=False, loc="upper center", ncol=len(models), bbox_to_anchor=(0.5, 1.035))
+    fig.tight_layout(h_pad=0.8, w_pad=1.0, rect=(0, 0, 1, 0.97))
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--split", default="test", choices=("val", "test"))
@@ -182,6 +220,8 @@ def main():
     parser.add_argument("--noisy", default="results/noise/runs", help="runs of the paper with wrong answers")
     parser.add_argument("--baselines", default="results/baselines/runs", help="CBM / CEM, ECBM keep-image with noise")
     parser.add_argument("--out", default="results/baselines")
+    parser.add_argument("--figure", help="also draw the figure into this PDF (e.g. paper/figures/cbm_cem.pdf)")
+    parser.add_argument("--lang", default="en", choices=("en", "vi"))
     options = parser.parse_args()
     folders = [Path(options.runs), Path(options.noisy), Path(options.baselines)]
     table, curves = collect(folders, options.split)
@@ -194,6 +234,8 @@ def main():
         {"split": options.split, "rates": RATES, "verdicts": verdict, "reproduction": repro,
          "table": {k: {str(r): v for r, v in by.items()} for k, by in table.items()},
          "curves": {k: {str(r): v for r, v in by.items()} for k, by in curves.items()}}, indent=1))
+    if options.figure:
+        figure(folders, options.split, options.figure, options.lang)
     print(text)
 
 

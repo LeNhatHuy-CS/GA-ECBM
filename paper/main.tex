@@ -2,18 +2,6 @@
 %
 % Springer LNCS format. Compiles with pdfLaTeX on Overleaf (llncs.cls and splncs04.bst are part of TeX Live)
 % and with XeLaTeX/Tectonic for local previews.
-%
-% v3 (12/12/2026): test results of Plan D (scored once on 11/12/2026, three seeds) filled in; rewritten after the
-% advisors' feedback of 12/12/2026: the base work (ECBM) and why it was chosen, the reason for each design choice
-% (Table 2), a comparison with related concept models on the same data (Tables 1 and 4), the contributions with
-% their evidence, and figures for the experimental analysis (Figs. 3-6). Figures: ../phan_tich_v3/hinh_va_bootstrap.py.
-% A Vietnamese version of the same paper is main_vi.tex.
-% 13/12/2026: text revised after a self-review (abstract shortened; relation to PCBM-h and autoregressive CBMs; the iterative
-% search marked as ECBM's own approximation; gate initialization rule; CBM/CEM gap, help minus harm and further limits
-% in the discussion). No number was re-computed except help minus harm, which is a subtraction of Table 4 values.
-% 15/12/2026: the humanized text became main.tex. Added: comparison with CBM and CEM on CelebA and ECBM (keep-image)
-% with wrong answers (section "Comparison with CBM and CEM on CelebA", scored on 15/12/2026 after the main results;
-% numbers from ga-ecbm results/baselines/baselines_test.json); CelebA batch size corrected to 512 in the setup table.
 \ifdefined\XeTeXversion\else
   \usepackage[T1]{fontenc}
 \fi
@@ -48,7 +36,7 @@
 \titlerunning{GA-ECBM for Reliable Concept Interventions}
 
 \author{Thanh~Phong~NGUYEN\inst{1,*}\orcidID{0009-0007-1189-220X} \and
-Huy~Nhat-LE\inst{1}\orcidID{0009-0004-7036-0578} \and
+Nhat~Huy~LE\inst{1}\orcidID{0009-0004-7036-0578} \and
 Van~Huy~PHAM\inst{2}\orcidID{0000-0001-9907-4066}}
 \authorrunning{T. P. NGUYEN et al.}
 \institute{Faculty of Information Technology, Ton Duc Thang University,\\ Ho Chi Minh City, Vietnam
@@ -327,9 +315,9 @@ All runs use the official repository (xmed-lab/ECBM, commit d38c43a, PyTorch Lig
 \subsection{Evaluation Protocol}
 \subsubsection{Metrics.} Without intervention we report class accuracy, concept accuracy and overall concept accuracy (all concepts correct)~\cite{xu2024ecbm}, and class and concept macro F1. On CUB, we verify 0\%, 10\%, \dots, 100\% of the 28 groups, the levels of~\cite{xu2024ecbm}, with five random subsets (fixed seed) at each intermediate level, 47 configurations in all; the official script verifies the first groups in a fixed order instead, so that its curve depends on the order of the groups. On CelebA all 64 subsets of the six concepts are scored. Both models are scored on the same images and the same subsets, and verified concepts take their annotated values. The intervention AUC is the normalized area under the class-accuracy curve over the verified fraction. \emph{Help} and \emph{harm} are the shares of \emph{all} $N$ test images whose prediction changes from wrong to correct and from correct to wrong relative to no intervention, e.g., $\mathrm{harm}(S)=N^{-1}\sum_i\mathbf{1}[\hat y_i(\emptyset)=y_i\neq\hat y_i(S)]$, averaged over the subsets and the verified levels above zero. GA-ECBM predicts with the label posterior~\eqref{eq:posterior}.
 
-\subsubsection{Models and ablations.} The main comparison is GA-ECBM against ECBM (official). ECBM (keep-image) tests whether keeping the image energies explains the difference. The ablations change one part each: \emph{GA-ECBM, $w\equiv1$} trains with all losses but without the gate; \emph{additive only} trains the additive energy with $\mathcal L_{\mathrm{ECBM}}$ alone, without the gate and the added losses, and is scored with the exact posterior; \emph{ECBM clean targets} is described above. The gate is assessed by GA-ECBM against $w\equiv1$, the additive energy with exact inference by additive only against ECBM, and the added losses by $w\equiv1$ against additive only. Ablations use three seeds on both datasets; ECBM clean targets uses seed 42 on CUB. On CelebA, CBM and CEM are intervened on as in the official CEM code: the verified concepts take the answers as their probabilities, the label is recomputed in one pass, and the unverified concepts keep their predictions (Table~\ref{tab:properties}).
+\subsubsection{Models and ablations.} The main comparison is GA-ECBM against ECBM (official). ECBM (keep-image) tests whether keeping the image energies explains the difference. The ablations change one part each: \emph{GA-ECBM, $w\equiv1$} trains with all losses but without the gate; \emph{additive only} trains the additive energy with $\mathcal L_{\mathrm{ECBM}}$ alone, without the gate and the added losses, and is scored with the exact posterior; \emph{ECBM clean targets} is described above. The gate is assessed by GA-ECBM against $w\equiv1$, the additive energy with exact inference by additive only against ECBM, and the added losses by $w\equiv1$ against additive only. Ablations use three seeds on both datasets; ECBM clean targets uses seed 42 on CUB. On CelebA, CBM and CEM are intervened on as in the official CEM code: the verified concepts take the answers as their probabilities, the label is recomputed in one pass, and the unverified concepts keep their predictions (Table~\ref{tab:properties}). GA-ECBM is also scored with a \emph{joint MAP} decision, which replaces $\lse_s$ in~\eqref{eq:posterior} by $\max_s$: it picks the most probable combination of a label and one state per unverified concept, where the posterior sums over these states. It uses the same checkpoints and was scored together with the other variants; no criterion was set for it.
 
-\subsubsection{Decision criteria and use of the test sets.} Before the runs we fixed the criteria in a dated planning document (not a public registry): GA-ECBM is better than ECBM if its intervention AUC is at least $0.02$ higher while its class, concept and overall concept accuracy are at most 0.5, 0.2 and 1 point lower; an ablated part helps if removing it lowers the intervention AUC by at least $0.02$. All development decisions used the validation sets. The test sets were scored once, after all models had been trained, with the same scoring code and without changing checkpoints, procedures or criteria afterwards. The analysis with wrong answers (Sect.~\ref{sec:noise}) was added after these results were known; it rescored the same checkpoints on the test sets under criteria fixed before its runs. The comparison with CBM and CEM (Sect.~\ref{sec:cbmcem}) was added after that analysis, again with criteria fixed before its runs, and its test split was scored once. Before this protocol was set, an earlier run on CUB of ECBM and of GA-ECBM with the same model and losses (100 epochs, FP16) had been scored on the CUB test split; the model and losses were not changed afterwards (a unit test checks that the CUB model and losses are identical), and those numbers are not reported here. We report means and standard deviations over the three seeds, the number of seeds in which a difference holds, and a paired bootstrap over test images ($10^4$ resamples; the three seeds of an image are kept together, so the interval reflects the sampling of test images, not training variance).
+\subsubsection{Decision criteria and use of the test sets.} Before the runs we fixed the criteria in a dated planning document (not a public registry): GA-ECBM is better than ECBM if its intervention AUC is at least $0.02$ higher while its class, concept and overall concept accuracy are at most 0.5, 0.2 and 1 point lower; an ablated part helps if removing it lowers the intervention AUC by at least $0.02$. All development decisions used the validation sets. The test sets were scored once, after all models had been trained, with the same scoring code and without changing checkpoints, procedures or criteria afterwards. The analysis with wrong answers (Sect.~\ref{sec:noise}) was added after these results were known; it rescored the same checkpoints on the test sets under criteria fixed before its runs. The comparison with CBM and CEM (Sect.~\ref{sec:cbmcem}) was added after that analysis, again with criteria fixed before its runs, and its test split was scored once. Before this protocol was set, an earlier run on CUB of ECBM and of GA-ECBM with the same model and losses (100 epochs, FP16) had been scored on the CUB test split; the model and losses were not changed afterwards (a unit test checks that the CUB model and losses are identical), and those numbers are not reported here. We report means and standard deviations over the three seeds, the number of seeds in which a difference holds, and a paired bootstrap over test images ($10^4$ resamples; the three seeds of an image are kept together, so the interval reflects the sampling of test images, not training variance). Appendix~\ref{app:seeds} lists the results of every seed.
 
 %======================================================================
 \section{Results}\label{sec:results}
@@ -481,6 +469,15 @@ With correct answers, CBM and CEM gained more from interventions than GA-ECBM. T
 
 With wrong answers, GA-ECBM had the lowest harm. At $\rho=0.1$, CBM and CEM turned 7.36\% and 4.03\% of the test images from correct to wrong, GA-ECBM 0.53\%; at $\rho=0.2$, 13.10\% and 7.80\% against 1.06\%. Against CBM, GA-ECBM met both criteria at both rates: its intervention AUC was higher by 0.052 and 0.120 and its harm lower by 6.8 and 12.0 points, in all three seeds. Against CEM it met only the harm criterion. CEM kept the higher intervention AUC (0.433 vs.\ 0.392) and the higher help minus harm (7.17 vs.\ 2.46) at $\rho=0.1$. At $\rho=0.2$ the two had nearly the same intervention AUC (0.381 vs.\ 0.384), and GA-ECBM had the higher help minus harm (1.55 vs.\ 0.97). ECBM (keep-image), which matched GA-ECBM's intervention AUC with correct answers, fell to 0.351 and 0.311 against 0.392 and 0.384 and turned 10.39\% and 12.69\% of the images from correct to wrong. GA-ECBM kept its advantage over it at $\rho=0.2$; at $\rho=0.1$ only the harm criterion was met, because GA-ECBM's intervention AUC was lower in one seed (by 0.006).
 
+Fig.~\ref{fig:cbmcem} shows these results at each verified level. At $\rho=0.2$, CBM's class accuracy fell from 0.314 without intervention to 0.215 with all six concepts verified, CEM's stayed between 0.372 and 0.385, and GA-ECBM's rose from 0.371 to 0.402. The harm of CBM and CEM grew with the number of verified concepts, to 20.24\% and 13.00\% with all six verified, against 1.78\% for GA-ECBM.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/cbm_cem.pdf}
+\caption{Class accuracy (top) and harm (bottom) on the CelebA test set against the verified fraction, with correct answers ($\rho=0$) and when a share $\rho$ of the verified concepts is answered wrongly (mean over three seeds, band: $\pm$ s.d.). At $\rho=0$, the harm curves of CBM, CEM and GA-ECBM overlap near zero.}
+\label{fig:cbmcem}
+\end{figure}
+
 On CelebA, therefore, GA-ECBM does not gain more from interventions than CBM or CEM, but it rarely turns a correct prediction wrong, also when some answers are wrong. Whether this outweighs the smaller gain depends on how often users err and on the cost of a harmful correction.
 
 \begin{table}[t]
@@ -541,6 +538,39 @@ Clean concept targets & ECBM clean vs.\ ECBM & $+0.001$ & no & -- & -- \\
 \label{fig:ablation}
 \end{figure}
 
+\subsubsection{Other metrics of the variants.} Table~\ref{tab:ablation_full} gives the remaining metrics of each variant. Every additive variant kept harm below 0.03\% on CUB and below 0.19\% on CelebA, with or without the gate, so the low harm comes from the additive energy with exact inference, not from the gate. The gate makes the model react more to corrections: on CUB, it raised help from 8.33\% to 10.96\% and the accuracy with every group verified from 0.966 to 0.999, while harm rose from 0.001\% to 0.016\%. On CelebA, help rose from 2.62\% to 3.49\% and harm from 0.012\% to 0.187\%. Without intervention, the additive variants differed little in class accuracy (0.810 to 0.811 on CUB, 0.371 to 0.376 on CelebA).
+
+\subsubsection{Summing over concepts or joint MAP.} Scoring GA-ECBM with the joint MAP decision shows what the sum over the unverified concepts adds. On CUB, the posterior~\eqref{eq:posterior} reached the higher intervention AUC (0.911 vs.\ 0.901; higher in every seed, by 0.010 to 0.012), mainly because it helped more (10.96\% vs.\ 10.04\%), with harm of 0.016\% and 0.027\%. The difference is below the 0.02 that we require of an ablated part. Joint MAP had the higher overall concept accuracy without intervention (0.759 vs.\ 0.752). On CelebA, the intervention AUC of the two decisions differed by less than 0.001 in every seed. With every group verified, nothing is left to sum over and both give the same label.
+
+\begin{table}[t]
+\centering
+\caption{All variants of the ablation study on the test sets (mean $\pm$ s.d.\ over three seeds; ECBM clean targets: seed 42 only, left out of the bold marking). Class, Overall: class and overall concept accuracy without intervention; other columns as in Table~\ref{tab:main}. ``$w\equiv1$'' is trained without the gate; ``scored with $w\equiv1$'' is the trained GA-ECBM with its gate switched off at inference. Bold: best value per dataset.}
+\label{tab:ablation_full}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\fitwidth{%
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Data & Model & Class & Overall & Int.\ AUC & Harm (\%) & Help (\%) & All verified \\
+\midrule
+\multirow{7}{*}{CUB} & ECBM (official) & 0.806\pmsd{0.002} & 0.710\pmsd{0.002} & 0.891\pmsd{0.008} & 1.744\pmsd{0.594} & \textbf{11.210}\pmsd{0.385} & 0.993\pmsd{0.008} \\
+ & ECBM clean targets (seed 42) & 0.802 & 0.692 & 0.896 & 1.305 & 11.721 & 1.000 \\
+ & GA-ECBM & \textbf{0.811}\pmsd{0.005} & 0.752\pmsd{0.003} & \textbf{0.911}\pmsd{0.002} & 0.016\pmsd{0.004} & 10.955\pmsd{0.415} & \textbf{0.999}\pmsd{0.000} \\
+ & GA-ECBM, joint MAP & 0.810\pmsd{0.005} & \textbf{0.759}\pmsd{0.003} & 0.901\pmsd{0.002} & 0.027\pmsd{0.007} & 10.041\pmsd{0.294} & \textbf{0.999}\pmsd{0.000} \\
+ & GA-ECBM, scored with $w\equiv1$ & \textbf{0.811}\pmsd{0.005} & 0.752\pmsd{0.003} & 0.885\pmsd{0.003} & \textbf{0.001}\pmsd{0.001} & 8.208\pmsd{0.367} & 0.967\pmsd{0.000} \\
+ & GA-ECBM, $w\equiv1$ & 0.810\pmsd{0.006} & 0.748\pmsd{0.006} & 0.886\pmsd{0.002} & \textbf{0.001}\pmsd{0.001} & 8.330\pmsd{0.621} & 0.966\pmsd{0.004} \\
+ & additive only & 0.810\pmsd{0.001} & 0.756\pmsd{0.005} & 0.877\pmsd{0.001} & 0.004\pmsd{0.003} & 7.413\pmsd{0.069} & 0.957\pmsd{0.003} \\
+\midrule
+\multirow{6}{*}{CelebA} & ECBM (official) & 0.353\pmsd{0.006} & 0.489\pmsd{0.008} & 0.302\pmsd{0.066} & 19.072\pmsd{4.580} & \textbf{14.288}\pmsd{2.537} & 0.388\pmsd{0.098} \\
+ & GA-ECBM & 0.371\pmsd{0.006} & 0.494\pmsd{0.006} & \textbf{0.399}\pmsd{0.004} & 0.187\pmsd{0.083} & 3.490\pmsd{0.386} & \textbf{0.438}\pmsd{0.001} \\
+ & GA-ECBM, joint MAP & 0.372\pmsd{0.005} & 0.494\pmsd{0.007} & \textbf{0.399}\pmsd{0.003} & 0.171\pmsd{0.059} & 3.440\pmsd{0.299} & \textbf{0.438}\pmsd{0.001} \\
+ & GA-ECBM, scored with $w\equiv1$ & 0.371\pmsd{0.006} & 0.494\pmsd{0.006} & 0.391\pmsd{0.004} & 0.016\pmsd{0.009} & 2.335\pmsd{0.263} & 0.413\pmsd{0.002} \\
+ & GA-ECBM, $w\equiv1$ & 0.374\pmsd{0.001} & 0.491\pmsd{0.004} & 0.396\pmsd{0.001} & \textbf{0.012}\pmsd{0.007} & 2.617\pmsd{0.091} & 0.421\pmsd{0.001} \\
+ & additive only & \textbf{0.376}\pmsd{0.011} & \textbf{0.497}\pmsd{0.009} & 0.394\pmsd{0.010} & 0.026\pmsd{0.010} & 2.138\pmsd{0.428} & 0.414\pmsd{0.011} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
 \subsection{Qualitative Analysis}\label{sec:qualitative}
 Figure~\ref{fig:cases} shows how single CUB test images are predicted and explained, and Table~\ref{tab:celeba_cases} gives two CelebA cases as text (we do not reprint the face images). The cases come from the per-image predictions of seed 42, with the same intervention subsets for both models, and were analysed after the test scoring from the saved outputs. On CUB, among the 5{,}794 test images, 141 had at least one subset in which ECBM turned from correct to wrong after verifying groups it had already predicted correctly while GA-ECBM stayed correct (kind A); 1{,}111 had a subset in which GA-ECBM turned from wrong to correct after corrections of groups it had predicted wrongly (B); 13 had a subset in which GA-ECBM turned from correct to wrong (C); and 6 stayed wrong under GA-ECBM even with all 28 groups verified (D). Within each kind, cases are ranked by a fixed rule (fewest verified groups first, then the largest effect on the probability of the true label), and the first case is shown. For each case, the figure lists the prediction without intervention, the labels after the verification and the exact split of GA-ECBM's log-odds between the true label and its main rival (Sect.~\ref{sec:model}). The sentence under each case is generated from the same numbers by a fixed template, so every statement in it can be traced back to~\eqref{eq:posterior}.
 
@@ -595,7 +625,104 @@ Further limitations: three seeds per model; interventions simulated with annotat
 %======================================================================
 We built on ECBM because it treats concept intervention as inference in one energy and showed that its official intervention departs from that inference: besides the iterative relaxed search with which ECBM approximates inference, it drops the image evidence and freezes the unverified concepts. GA-ECBM replaces the concept--label network by an additive energy, so that label and concept posteriors under any set of verified concepts are exact and closed-form, and keeps the image with a weight that decreases as concepts are verified. With the official ECBM code, configuration and data on CUB-200-2011 and CelebA, GA-ECBM met the pre-specified criterion on both datasets: the intervention AUC rose by 0.020 and 0.097, harm fell from 1.74\% to 0.02\% and from 19.07\% to 0.19\%, class accuracy without intervention did not fall, and an intervention took a fraction of a millisecond instead of tens of milliseconds. The gate explains the gain on CUB and the additive energy with exact inference the gain on CelebA; the added losses did not help. With 10\% or 20\% of the verified groups answered wrongly, GA-ECBM kept its advantage on both datasets, while its own harm rose to 0.22\% (CUB) and 1.06\% (CelebA). These findings concern simulated corrections, with random rather than image-dependent errors, and the stated baselines; they do not establish per-case monotonicity; and on CelebA the low harm came with less help: CBM and CEM gained more from correct answers, and GA-ECBM's advantage over them was fewer harmful corrections when answers were wrong, a comparison not yet made on CUB.
 
-\subsubsection*{Code and Data Availability.} {\sloppy CUB-200-2011~\cite{wah2011cub} and CelebA~\cite{liu2015celeba} are publicly available from their original sources. The code, configurations and per-image scores are available at \url{https://github.com/LeNhatHuy-CS/GA-ECBM}.\par}
+\subsubsection*{Code and Data Availability.} {\sloppy CUB-200-2011~\cite{wah2011cub} and CelebA~\cite{liu2015celeba} are publicly available from their original sources. The code, configurations and score files of all runs are available at \url{https://github.com/LeNhatHuy-CS/GA-ECBM}; per-image predictions are included for the main comparison and the ablations.\par}
+
+%======================================================================
+\appendix
+\section{Results for Every Seed}\label{app:seeds}
+%======================================================================
+Tables~\ref{tab:seeds} and~\ref{tab:seeds_noise} list the test results of every seed behind the means in Tables~\ref{tab:main}, \ref{tab:noise} and~\ref{tab:cbmcem}. The metrics are defined in Sect.~\ref{sec:setup}.
+
+\begin{table}[!ht]
+\centering
+\caption{Test results of every seed with correct answers. Class, Concept, Overall: accuracy without intervention; other columns as in Table~\ref{tab:main}.}
+\label{tab:seeds}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\fitwidth{%
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+Data & Model & Seed & Class & Concept & Overall & Int.\ AUC & Harm (\%) & Help (\%) & All verified \\
+\midrule
+\multirow{9}{*}{CUB} & \multirow{3}{*}{ECBM (official)} & 42 & 0.803 & 0.973 & 0.711 & 0.895 & 1.308 & 11.520 & 1.000 \\
+ &  & 123 & 0.807 & 0.973 & 0.707 & 0.882 & 2.420 & 10.779 & 0.985 \\
+ &  & 2026 & 0.807 & 0.973 & 0.710 & 0.895 & 1.505 & 11.332 & 0.995 \\
+\cmidrule(l){2-10}
+ & \multirow{3}{*}{ECBM (keep-image)} & 42 & 0.803 & 0.973 & 0.711 & 0.894 & 1.057 & 11.127 & 0.998 \\
+ &  & 123 & 0.807 & 0.973 & 0.707 & 0.889 & 1.501 & 10.549 & 0.989 \\
+ &  & 2026 & 0.807 & 0.973 & 0.710 & 0.896 & 1.140 & 11.017 & 0.996 \\
+\cmidrule(l){2-10}
+ & \multirow{3}{*}{GA-ECBM} & 42 & 0.807 & 0.974 & 0.748 & 0.911 & 0.020 & 11.380 & 0.999 \\
+ &  & 123 & 0.810 & 0.974 & 0.753 & 0.909 & 0.018 & 10.934 & 0.999 \\
+ &  & 2026 & 0.817 & 0.975 & 0.754 & 0.913 & 0.011 & 10.551 & 0.999 \\
+\midrule
+\multirow{15}{*}{CelebA} & \multirow{3}{*}{ECBM (official)} & 42 & 0.359 & 0.884 & 0.493 & 0.362 & 14.491 & 15.726 & 0.475 \\
+ &  & 123 & 0.351 & 0.882 & 0.480 & 0.313 & 19.074 & 15.779 & 0.408 \\
+ &  & 2026 & 0.348 & 0.885 & 0.495 & 0.231 & 23.652 & 11.358 & 0.281 \\
+\cmidrule(l){2-10}
+ & \multirow{3}{*}{ECBM (keep-image)} & 42 & 0.359 & 0.884 & 0.493 & 0.456 & 3.468 & 14.922 & 0.576 \\
+ &  & 123 & 0.351 & 0.882 & 0.480 & 0.404 & 7.801 & 14.497 & 0.511 \\
+ &  & 2026 & 0.348 & 0.885 & 0.495 & 0.348 & 11.179 & 11.777 & 0.420 \\
+\cmidrule(l){2-10}
+ & \multirow{3}{*}{CBM} & 42 & 0.311 & 0.879 & 0.480 & 0.432 & 0.098 & 14.466 & 0.577 \\
+ &  & 123 & 0.309 & 0.873 & 0.464 & 0.430 & 0.230 & 14.572 & 0.576 \\
+ &  & 2026 & 0.323 & 0.882 & 0.491 & 0.442 & 0.230 & 14.290 & 0.581 \\
+\cmidrule(l){2-10}
+ & \multirow{3}{*}{CEM} & 42 & 0.373 & 0.880 & 0.485 & 0.482 & 0.020 & 13.027 & 0.620 \\
+ &  & 123 & 0.371 & 0.880 & 0.482 & 0.498 & 0.035 & 15.177 & 0.656 \\
+ &  & 2026 & 0.374 & 0.882 & 0.492 & 0.489 & 0.003 & 13.587 & 0.630 \\
+\cmidrule(l){2-10}
+ & \multirow{3}{*}{GA-ECBM} & 42 & 0.372 & 0.883 & 0.493 & 0.400 & 0.099 & 3.372 & 0.437 \\
+ &  & 123 & 0.377 & 0.884 & 0.500 & 0.402 & 0.200 & 3.177 & 0.438 \\
+ &  & 2026 & 0.365 & 0.879 & 0.488 & 0.395 & 0.262 & 3.922 & 0.438 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\clearpage % keep the appendix tables before the references
+\begin{table}[!h]
+\centering
+\caption{Test results of every seed when a share $\rho$ of the verified concept groups is answered wrongly. Columns as in Table~\ref{tab:noise}.}
+\label{tab:seeds_noise}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\fitwidth{%
+\begin{tabular}{@{}llccccccccc@{}}
+\toprule
+ & & & \multicolumn{4}{c}{$\rho=0.1$} & \multicolumn{4}{c}{$\rho=0.2$} \\
+\cmidrule(lr){4-7}\cmidrule(l){8-11}
+Data & Model & Seed & Int.\ AUC & Harm (\%) & Help $-$ harm & All verified & Int.\ AUC & Harm (\%) & Help $-$ harm & All verified \\
+\midrule
+\multirow{6}{*}{CUB} & \multirow{3}{*}{ECBM (official)} & 42 & 0.872 & 2.556 & 7.751 & 0.966 & 0.839 & 4.799 & 4.062 & 0.887 \\
+ &  & 123 & 0.860 & 3.584 & 6.026 & 0.952 & 0.829 & 5.762 & 2.577 & 0.880 \\
+ &  & 2026 & 0.873 & 2.659 & 7.377 & 0.962 & 0.840 & 4.823 & 3.719 & 0.888 \\
+\cmidrule(l){2-11}
+ & \multirow{3}{*}{GA-ECBM} & 42 & 0.902 & 0.098 & 10.451 & 0.994 & 0.891 & 0.227 & 9.308 & 0.983 \\
+ &  & 123 & 0.901 & 0.082 & 10.015 & 0.995 & 0.890 & 0.202 & 8.929 & 0.984 \\
+ &  & 2026 & 0.905 & 0.082 & 9.685 & 0.995 & 0.895 & 0.235 & 8.628 & 0.985 \\
+\midrule
+\multirow{15}{*}{CelebA} & \multirow{3}{*}{ECBM (official)} & 42 & 0.273 & 19.953 & $-9.245$ & 0.280 & 0.206 & 24.293 & $-17.124$ & 0.150 \\
+ &  & 123 & 0.244 & 22.833 & $-11.526$ & 0.250 & 0.194 & 25.394 & $-17.278$ & 0.153 \\
+ &  & 2026 & 0.197 & 25.180 & $-16.351$ & 0.198 & 0.165 & 26.873 & $-20.161$ & 0.131 \\
+\cmidrule(l){2-11}
+ & \multirow{3}{*}{ECBM (keep-image)} & 42 & 0.398 & 6.402 & 4.513 & 0.438 & 0.354 & 8.898 & $-0.657$ & 0.344 \\
+ &  & 123 & 0.347 & 11.126 & $-0.180$ & 0.379 & 0.308 & 13.217 & $-4.751$ & 0.294 \\
+ &  & 2026 & 0.308 & 13.643 & $-4.260$ & 0.322 & 0.271 & 15.968 & $-8.474$ & 0.250 \\
+\cmidrule(l){2-11}
+ & \multirow{3}{*}{CBM} & 42 & 0.337 & 7.687 & 3.127 & 0.366 & 0.263 & 13.308 & $-5.565$ & 0.217 \\
+ &  & 123 & 0.337 & 6.993 & 3.287 & 0.366 & 0.262 & 12.749 & $-5.553$ & 0.215 \\
+ &  & 2026 & 0.344 & 7.407 & 2.539 & 0.365 & 0.268 & 13.238 & $-6.366$ & 0.214 \\
+\cmidrule(l){2-11}
+ & \multirow{3}{*}{CEM} & 42 & 0.430 & 3.884 & 6.772 & 0.496 & 0.382 & 7.507 & 1.120 & 0.390 \\
+ &  & 123 & 0.439 & 4.052 & 8.023 & 0.515 & 0.384 & 7.792 & 1.458 & 0.389 \\
+ &  & 2026 & 0.431 & 4.146 & 6.726 & 0.496 & 0.378 & 8.105 & 0.344 & 0.373 \\
+\cmidrule(l){2-11}
+ & \multirow{3}{*}{GA-ECBM} & 42 & 0.392 & 0.517 & 2.332 & 0.417 & 0.385 & 0.980 & 1.499 & 0.402 \\
+ &  & 123 & 0.396 & 0.510 & 2.264 & 0.424 & 0.390 & 0.937 & 1.517 & 0.409 \\
+ &  & 2026 & 0.388 & 0.564 & 2.779 & 0.419 & 0.378 & 1.255 & 1.627 & 0.395 \\
+\bottomrule
+\end{tabular}}
+\end{table}
 
 \bibliographystyle{splncs04}
 \bibliography{refs}

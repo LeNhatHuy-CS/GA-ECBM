@@ -3,7 +3,7 @@
 Code, results and paper source for:
 
 **GA-ECBM: Gated Additive Energy-Based Concept Bottleneck Models for Reliable Concept Interventions**<br>
-Thanh Phong Nguyen, Huy Nhat-Le, Van Huy Pham<br>
+Thanh Phong Nguyen, Nhat Huy Le, Van Huy Pham<br>
 Ton Duc Thang University; University of Management and Technology Ho Chi Minh City
 
 *Under submission.* The paper source is in [`paper/`](paper) ([`paper/main.pdf`](paper/main.pdf)).
@@ -162,6 +162,7 @@ python -m ga_ecbm.analysis.paper_figures          # paper/figures/{curves,harm_h
 python -m ga_ecbm.analysis.collect --split test   # per-run table and the criteria fixed before the runs
 python -m ga_ecbm.analysis.paper_cases --bundle $WORK    # paper/figures/cases.pdf, results/paper_cases.json
 python -m ga_ecbm.analysis.noise_tables --split test --figure paper/figures/noise.pdf   # results/noise/noise_test.{md,json}
+python -m ga_ecbm.analysis.baseline_tables --split test --figure paper/figures/cbm_cem.pdf   # results/baselines/baselines_test.{md,json}
 ```
 
 `paper_cases` draws CUB images and reads class and concept names, so it needs the official clone and the data
@@ -256,7 +257,7 @@ the instance.
 ```bibtex
 @misc{gaecbm2026,
   title  = {{GA-ECBM}: Gated Additive Energy-Based Concept Bottleneck Models for Reliable Concept Interventions},
-  author = {Nguyen, Thanh Phong and Nhat-Le, Huy and Pham, Van Huy},
+  author = {Nguyen, Thanh Phong and Le, Nhat Huy and Pham, Van Huy},
   year   = {2026},
   note   = {Under submission}
 }
